@@ -66,15 +66,6 @@ const CONNECTION_STALE_TIMEOUT = 120000; // 120s max for a connection attempt
 let globalIo = null;
 let savedVersion = null;
 
-// Keep-alive HTTPS agent for Baileys WebSocket connections (helps on free Render/AWS)
-const baileysAgent = new https.Agent({
-  keepAlive: true,
-  keepAliveMsecs: 30000,
-  maxSockets: 10,
-  maxFreeSockets: 5,
-  timeout: 120000
-});
-
 const STOP_KEYWORDS = ['STOP', 'UNSUBSCRIBE', 'CANCEL', 'QUIT', 'END'];
 const START_KEYWORDS = ['START', 'YES', 'UNSTOP', 'SUBSCRIBE'];
 
@@ -397,8 +388,7 @@ const connectSession = async (sessionId, io) => {
       connectTimeoutMs: 120000,
       defaultQueryTimeoutMs: 180000,
       maxRetries: 2,
-      emitOwnEvents: true,
-      agent: baileysAgent
+      emitOwnEvents: true
     });
 
     savedVersion = version;
@@ -526,16 +516,19 @@ const connectSession = async (sessionId, io) => {
               return;
             }
             sessions.delete(sessionId);
-            session.status = 'disconnected';
+            session.status = 'connecting';
             session.qrCode = ''; session.qr = '';
             await session.save();
-            reconnectAttempts.delete(sessionId);
             const eventIo = io || globalIo;
             if (eventIo) {
-              eventIo.to(`session_${sessionId}`).emit('session:disconnected', { sessionId, reason, needsQR: false });
-              eventIo.emit('session:update', { sessionId, status: 'disconnected' });
+              eventIo.emit('session:update', { sessionId, status: 'connecting' });
             }
-            console.log(`[Baileys] Session ${sessionId} was replaced by another connection. Credentials kept for reconnect.`);
+            console.log(`[Baileys] Session ${sessionId} was replaced, attempting reconnect...`);
+            const currentAttempts = reconnectAttempts.get(sessionId) || 0;
+            const delay = Math.min(1000 * Math.pow(2, currentAttempts), MAX_RECONNECT_DELAY);
+            reconnectAttempts.set(sessionId, currentAttempts + 1);
+            if (reconnectTimers.has(sessionId)) clearTimeout(reconnectTimers.get(sessionId));
+            reconnectTimers.set(sessionId, setTimeout(() => connectSession(sessionId, io).catch(e => console.error(`[Baileys] ${sessionId} reconnect timer error:`, e.message)), delay));
             return;
           } else if (reason === DisconnectReason.loggedOut) {
             const currentSock = sessions.get(sessionId);
@@ -1785,8 +1778,7 @@ const createPairingSession = async (sessionId, phoneNumber, io) => {
       connectTimeoutMs: 120000,
       defaultQueryTimeoutMs: 180000,
       maxRetries: 2,
-      emitOwnEvents: true,
-      agent: baileysAgent
+      emitOwnEvents: true
     });
 
     sessions.set(sessionId, sock);
