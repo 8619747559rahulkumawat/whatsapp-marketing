@@ -409,9 +409,15 @@ const connectSession = async (sessionId, io) => {
 
     // Register connection.update handler IMMEDIATELY after makeWASocket, before any await
     // This prevents missing QR events that fire during async operations
+    let newLogin = false;
     sock.ev.on('connection.update', async (update) => {
       try {
         const { connection, lastDisconnect, qr } = update;
+
+        if (update.isNewLogin) {
+          console.log(`[Baileys] Session ${sessionId} new login (QR scanned), will reconnect immediately`);
+          newLogin = true;
+        }
 
         if (qr) {
           console.log(`[Baileys] QR generated for session ${sessionId}, emitting to client`);
@@ -436,6 +442,7 @@ const connectSession = async (sessionId, io) => {
         }
 
         if (connection === 'open') {
+          newLogin = false;
           connectingSessions.delete(sessionId);
           reconnectAttempts.delete(sessionId);
           session.status = 'connected';
@@ -512,7 +519,7 @@ const connectSession = async (sessionId, io) => {
           session.lastErrorAt = new Date();
 
           const currentAttempts = reconnectAttempts.get(sessionId) || 0;
-          if (reason === DisconnectReason.connectionReplaced) {
+          if (reason === DisconnectReason.connectionReplaced && !newLogin) {
             const currentSock = sessions.get(sessionId);
             if (currentSock !== sock) {
               console.log(`[Baileys] Ignoring stale ${reason} event for ${sessionId} - new socket exists`);
@@ -529,12 +536,14 @@ const connectSession = async (sessionId, io) => {
               eventIo.emit('session:update', { sessionId, status: 'disconnected' });
             }
             console.log(`[Baileys] Session ${sessionId} was replaced by another connection. Credentials kept for reconnect.`);
+            return;
           } else if (reason === DisconnectReason.loggedOut) {
             const currentSock = sessions.get(sessionId);
             if (currentSock !== sock) {
               console.log(`[Baileys] Ignoring stale ${reason} event for ${sessionId} - new socket exists`);
               return;
             }
+            newLogin = false;
             sessions.delete(sessionId);
             session.status = 'disconnected';
             session.qrCode = ''; session.qr = '';
@@ -552,39 +561,25 @@ const connectSession = async (sessionId, io) => {
               eventIo.emit('session:update', { sessionId, status: 'disconnected' });
             }
             console.log(`[Baileys] Session ${sessionId} ended (reason: ${reason}), not reconnecting`);
-          } else if (currentAttempts >= MAX_RECONNECT_ATTEMPTS) {
-            const currentSock = sessions.get(sessionId);
-            if (currentSock !== sock) {
-              console.log(`[Baileys] Ignoring stale max-retries event for ${sessionId} - new socket exists`);
-              return;
-            }
-            console.log(`[Baileys] Session ${sessionId} max reconnect attempts (${MAX_RECONNECT_ATTEMPTS}) reached, giving up`);
-            sessions.delete(sessionId);
-            session.status = 'disconnected';
-            session.qrCode = ''; session.qr = '';
-            await session.save();
-            reconnectAttempts.delete(sessionId);
-            const eventIo = io || globalIo;
-            if (eventIo) {
-              eventIo.to(`session_${sessionId}`).emit('session:disconnected', { sessionId, reason: 'max_retries' });
-              eventIo.emit('session:update', { sessionId, status: 'disconnected' });
-            }
-          } else {
-            const currentSock = sessions.get(sessionId);
-            if (currentSock !== sock) {
-              console.log(`[Baileys] Ignoring stale close event for ${sessionId} - new socket exists`);
-              return;
-            }
-            sessions.delete(sessionId);
-            session.status = 'connecting';
-            await session.save();
-            const baseDelay = reason === DisconnectReason.timedOut || reason === DisconnectReason.connectionClosed ? 5000 : 2000;
-            const delay = Math.min(baseDelay * Math.pow(2, currentAttempts), MAX_RECONNECT_DELAY);
-            console.log(`[Baileys] Session ${sessionId} closed (reason: ${reason}), reconnecting in ${delay}ms (attempt ${currentAttempts + 1})`);
-            reconnectAttempts.set(sessionId, currentAttempts + 1);
-            if (reconnectTimers.has(sessionId)) clearTimeout(reconnectTimers.get(sessionId));
-            reconnectTimers.set(sessionId, setTimeout(() => connectSession(sessionId, io).catch(e => console.error(`[Baileys] ${sessionId} reconnect timer error:`, e.message)), delay));
+            return;
           }
+
+          // Reconnect for all other cases (including connectionReplaced after newLogin)
+          const currentSock = sessions.get(sessionId);
+          if (currentSock !== sock) {
+            console.log(`[Baileys] Ignoring stale close event for ${sessionId} - new socket exists`);
+            return;
+          }
+          newLogin = false;
+          sessions.delete(sessionId);
+          session.status = 'connecting';
+          await session.save();
+          const baseDelay = newLogin ? 500 : (reason === DisconnectReason.timedOut || reason === DisconnectReason.connectionClosed ? 5000 : 2000);
+          const delay = Math.min(baseDelay * Math.pow(2, currentAttempts), MAX_RECONNECT_DELAY);
+          console.log(`[Baileys] Session ${sessionId} closed (reason: ${reason}), reconnecting in ${delay}ms (attempt ${currentAttempts + 1})`);
+          reconnectAttempts.set(sessionId, currentAttempts + 1);
+          if (reconnectTimers.has(sessionId)) clearTimeout(reconnectTimers.get(sessionId));
+          reconnectTimers.set(sessionId, setTimeout(() => connectSession(sessionId, io).catch(e => console.error(`[Baileys] ${sessionId} reconnect timer error:`, e.message)), delay));
         }
       } catch (err) {
         console.error(`[Baileys] ${sessionId} connection.update error:`, err);
@@ -1836,10 +1831,17 @@ const createPairingSession = async (sessionId, phoneNumber, io) => {
             sessionDoc.status = 'disconnected';
             await sessionDoc.save();
             if (io) io.emit('session:update', { sessionId, status: 'disconnected' });
+          } else if (reason !== 428) { // not a normal close, reconnect
+            await cleanupSession(sessionId);
+            sessionDoc.status = 'connecting';
+            await sessionDoc.save();
+            setTimeout(() => connectSession(sessionId, io).catch(e => console.error(`[Baileys] ${sessionId} pairing reconnect:`, e.message)), 500);
           }
         }
       } catch (e) { console.error('[Baileys] Pairing connection update error:', e.message); }
     });
+
+    sock.ev.on('creds.update', saveCreds);
 
     // Format pairing code with dashes (e.g., ABC-DEF-GH)
     const formattedCode = pairingCode.match(/.{1,3}/g)?.join('-') || pairingCode;
