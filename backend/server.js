@@ -124,7 +124,7 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get('/api/debug/connectivity', async (req, res) => {
+app.get('/api/debug/connectivity', auth, adminOnly, async (req, res) => {
   const results = [];
   const check = (name) => new Promise((resolve) => {
     const start = Date.now();

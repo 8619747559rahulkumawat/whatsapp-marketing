@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { default: makeWASocket, DisconnectReason, useMultiFileAuthState, Browsers, fetchLatestBaileysVersion, fetchLatestWaWebVersion, downloadMediaMessage, extractMessageContent, getContentType } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, DisconnectReason, useMultiFileAuthState, Browsers, fetchLatestBaileysVersion, fetchLatestWaWebVersion, downloadMediaMessage, extractMessageContent, getContentType, initAuthCreds } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode');
 const path = require('path');
 const fs = require('fs');
@@ -288,7 +288,7 @@ const useMongoDBAuthState = async (sessionId) => {
   }
 
   const state = {
-    creds: authDoc?.creds || null,
+    creds: authDoc?.creds || initAuthCreds(),
     keys: {
       get: async (type, ids) => {
         const result = {};
