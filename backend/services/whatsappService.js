@@ -956,10 +956,11 @@ const waitForSessionQr = async (sessionId, io, timeoutMs = 120000) => {
     return { qr: session.qr, status: session.status === 'connected' ? 'connected' : 'connecting' };
   }
 
-  const sock = sessions.get(sessionId);
+  // Only start a connection if there is NO existing socket AND no connecting attempt
+  const hasSocket = sessions.has(sessionId);
   const isConnecting = connectingSessions.has(sessionId);
   const isStale = isConnecting && (Date.now() - connectingSessions.get(sessionId) > CONNECTION_STALE_TIMEOUT);
-  if (!sock?.user && (!isConnecting || isStale)) {
+  if (!hasSocket && (!isConnecting || isStale)) {
     if (isStale) {
       console.log(`[Baileys] ${sessionId} connection attempt stale, restarting...`);
       connectingSessions.delete(sessionId);
@@ -979,10 +980,10 @@ const waitForSessionQr = async (sessionId, io, timeoutMs = 120000) => {
       const status = session.status === 'connected' ? 'connected' : 'connecting';
       return { qr: session.qr || '', status };
     }
-    // Check if connection attempt has died and needs a fresh connect
+    // Only re-trigger if socket is completely gone (not just waiting for auth)
     const currentSock = sessions.get(sessionId);
     const stillConnecting = connectingSessions.has(sessionId);
-    if (!currentSock?.user && !stillConnecting) {
+    if (!currentSock && !stillConnecting) {
       console.log(`[Baileys] ${sessionId} connection dead, re-triggering connect during QR poll`);
       await Session.findOneAndUpdate({ sessionId }, { status: 'connecting' }).catch(() => {});
       connectSession(sessionId, eventIo).catch(err => {
