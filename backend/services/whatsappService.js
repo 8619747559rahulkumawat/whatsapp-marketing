@@ -570,11 +570,23 @@ const connectSession = async (sessionId, io) => {
             console.log(`[Baileys] Ignoring stale close event for ${sessionId} - new socket exists`);
             return;
           }
+          const wasNewLogin = newLogin;
           newLogin = false;
+
+          // After QR scan, ensure creds are saved to MongoDB before reconnect
+          if (wasNewLogin && pendingCredsSave) {
+            console.log(`[Baileys] ${sessionId} waiting for creds save before reconnect...`);
+            await Promise.race([
+              pendingCredsSave,
+              new Promise(r => setTimeout(r, 5000))
+            ]);
+            console.log(`[Baileys] ${sessionId} creds save complete`);
+          }
+
           sessions.delete(sessionId);
           session.status = 'connecting';
           await session.save();
-          const baseDelay = newLogin ? 500 : (reason === DisconnectReason.timedOut || reason === DisconnectReason.connectionClosed ? 5000 : 2000);
+          const baseDelay = wasNewLogin ? 500 : (reason === DisconnectReason.timedOut || reason === DisconnectReason.connectionClosed ? 5000 : 2000);
           const delay = Math.min(baseDelay * Math.pow(2, currentAttempts), MAX_RECONNECT_DELAY);
           console.log(`[Baileys] Session ${sessionId} closed (reason: ${reason}), reconnecting in ${delay}ms (attempt ${currentAttempts + 1})`);
           reconnectAttempts.set(sessionId, currentAttempts + 1);
@@ -895,7 +907,23 @@ const connectSession = async (sessionId, io) => {
       }
     });
 
-    sock.ev.on('creds.update', saveCreds);
+    // Track pending creds saves — critical for race condition after QR scan
+    let pendingCredsSave = null;
+    const onCredsUpdate = () => {
+      const p = saveCreds();
+      const wrapped = Promise.resolve(p).catch(e => console.error(`[Baileys] ${sessionId} creds save error:`, e.message));
+      pendingCredsSave = wrapped;
+      wrapped.finally(() => { if (pendingCredsSave === wrapped) pendingCredsSave = null; });
+    };
+    sock.ev.on('creds.update', onCredsUpdate);
+
+    // Add direct WebSocket listener to capture pair-success messages for diagnostics
+    sock.ws?.on?.('message', (data) => {
+      const str = typeof data === 'string' ? data : (data?.toString?.('utf8') || '');
+      if (str.includes('pair-success') || str.includes('pair-device')) {
+        console.log(`[Baileys] ${sessionId} RAW WS MSG containing pair-*: ${str.slice(0, 300)}`);
+      }
+    });
 
     sock.ev.on('error', (err) => {
       console.error(`[Baileys] ${sessionId} error:`, err.message);
@@ -1832,6 +1860,13 @@ const createPairingSession = async (sessionId, phoneNumber, io) => {
             await sessionDoc.save();
             if (io) io.emit('session:update', { sessionId, status: 'disconnected' });
           } else if (reason !== 428) { // not a normal close, reconnect
+            // Wait for pending creds save if it was a new pairing
+            if (pendingCredsSave) {
+              await Promise.race([
+                pendingCredsSave,
+                new Promise(r => setTimeout(r, 5000))
+              ]);
+            }
             await cleanupSession(sessionId);
             sessionDoc.status = 'connecting';
             await sessionDoc.save();
@@ -1841,7 +1876,19 @@ const createPairingSession = async (sessionId, phoneNumber, io) => {
       } catch (e) { console.error('[Baileys] Pairing connection update error:', e.message); }
     });
 
-    sock.ev.on('creds.update', saveCreds);
+    // Track pending creds save (same race condition fix as connectSession)
+    let pendingCredsSave = null;
+    const onPairCredsUpdate = () => {
+      const p = saveCreds();
+      const wrapped = Promise.resolve(p).catch(e => console.error(`[Baileys] ${sessionId} pair creds save error:`, e.message));
+      pendingCredsSave = wrapped;
+      wrapped.finally(() => { if (pendingCredsSave === wrapped) pendingCredsSave = null; });
+    };
+    sock.ev.on('creds.update', onPairCredsUpdate);
+
+    sock.ev.on('error', (err) => {
+      console.error(`[Baileys] ${sessionId} pair error:`, err.message);
+    });
 
     // Format pairing code with dashes (e.g., ABC-DEF-GH)
     const formattedCode = pairingCode.match(/.{1,3}/g)?.join('-') || pairingCode;
