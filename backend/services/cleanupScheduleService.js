@@ -4,12 +4,19 @@ const SCHEDULE = process.env.CLEANUP_SCHEDULE || '0 3 * * *';
 const CLEANUP_ENABLED = process.env.CLEANUP_ENABLED === 'true';
 
 let cleanupJob = null;
+let cleanupRunning = false;
 
 const runCleanup = async () => {
   if (!CLEANUP_ENABLED) {
     console.log('[Cleanup] Skipped. Set CLEANUP_ENABLED=true in .env to enable.');
     return;
   }
+
+  if (cleanupRunning) {
+    console.log('[Cleanup] Previous run still in progress, skipping.');
+    return;
+  }
+  cleanupRunning = true;
 
   console.log(`[Cleanup] Started at ${new Date().toISOString()}`);
 
@@ -55,6 +62,7 @@ const runCleanup = async () => {
   }
 
   console.log(`[Cleanup] Done: ${JSON.stringify(results)}`);
+  cleanupRunning = false;
 };
 
 const startCleanupSchedule = () => {

@@ -4,6 +4,10 @@ const generateApiKey = () => {
   return `wam_${crypto.randomBytes(32).toString('hex')}`;
 };
 
+const hashApiKey = (key) => {
+  return crypto.createHash('sha256').update(key).digest('hex');
+};
+
 const generateSessionId = () => {
   return `session_${crypto.randomBytes(16).toString('hex')}`;
 };
@@ -70,6 +74,7 @@ const calculateCreditsNeeded = (contactsCount, messageType = 'text') => {
 
 module.exports = {
   generateApiKey,
+  hashApiKey,
   generateSessionId,
   formatPhoneNumber,
   stripToDigits,

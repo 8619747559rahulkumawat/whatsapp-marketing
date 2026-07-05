@@ -2,6 +2,9 @@ const Activity = require('../models/Activity');
 const Setting = require('../models/Setting');
 const crypto = require('crypto');
 
+if (!process.env.EMAIL_ENCRYPTION_KEY) {
+  console.warn('[EMAIL] WARNING: EMAIL_ENCRYPTION_KEY not set in .env! Stored email credentials will be lost on restart. Set a fixed 32-char hex key.');
+}
 const ENCRYPTION_KEY = process.env.EMAIL_ENCRYPTION_KEY || crypto.randomBytes(32).toString('hex');
 
 const encrypt = (text) => {
@@ -65,7 +68,7 @@ exports.sendEmail = async (req, res) => {
     }
     res.json({ success: true, message: 'Email sent successfully' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -79,7 +82,7 @@ exports.saveSettings = async (req, res) => {
     );
     res.json({ success: true, message: 'Email settings saved' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -90,6 +93,6 @@ exports.getSettings = async (req, res) => {
     if (value.apiKey) value.apiKey = value.apiKey ? '••••••' + value.apiKey.slice(-4) : '';
     res.json({ success: true, settings: value });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

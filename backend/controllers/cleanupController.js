@@ -45,7 +45,7 @@ exports.cleanupInactive = async (req, res) => {
 
     res.json({ success: true, ...results });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -70,6 +70,6 @@ exports.checkNumbers = async (req, res) => {
 
     res.json({ success: true, results });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

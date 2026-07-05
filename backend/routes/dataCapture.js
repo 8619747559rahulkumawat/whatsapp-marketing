@@ -15,7 +15,7 @@ router.post('/extract', async (req, res) => {
     const result = await dataCaptureService.captureEntity(message, contactId, req.tenant._id, req.user._id);
     res.json({ success: true, ...result });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -28,7 +28,7 @@ router.get('/history/:contactId', async (req, res) => {
     if (!contact) return res.status(404).json({ success: false, message: 'Contact not found' });
     res.json({ success: true, contact, capturedData: contact.variables || {} });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -53,7 +53,7 @@ router.get('/stats', async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 

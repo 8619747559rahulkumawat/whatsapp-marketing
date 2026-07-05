@@ -7,7 +7,7 @@ exports.getRealtimeStats = async (req, res) => {
     const stats = await analyticsService.getRealtimeStats(req.tenant._id, req.user._id);
     res.json({ success: true, stats });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -17,7 +17,7 @@ exports.getConversionFunnel = async (req, res) => {
     const funnel = await analyticsService.getConversionFunnel(req.tenant._id, req.user._id, campaignId);
     res.json({ success: true, funnel });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -26,7 +26,7 @@ exports.getCampaignAnalytics = async (req, res) => {
     const result = await analyticsService.getCampaignAnalytics(req.tenant._id, req.user._id);
     res.json({ success: true, analytics: result });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -36,7 +36,7 @@ exports.getTimelineStats = async (req, res) => {
     const stats = await analyticsService.getTimelineStats(req.tenant._id, req.user._id, days);
     res.json({ success: true, stats });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -46,7 +46,7 @@ exports.getTopCampaigns = async (req, res) => {
     const campaigns = await analyticsService.getTopCampaigns(req.tenant._id, req.user._id, limit);
     res.json({ success: true, campaigns });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -61,7 +61,7 @@ exports.exportReport = async (req, res) => {
     }
     res.json({ success: true, data });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -89,6 +89,6 @@ exports.getMessageAnalytics = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

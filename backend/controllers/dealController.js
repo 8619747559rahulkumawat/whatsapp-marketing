@@ -1,5 +1,6 @@
 const Deal = require('../models/Deal');
 const Activity = require('../models/Activity');
+const { pick } = require('../utils/response');
 
 exports.getDeals = async (req, res) => {
   try {
@@ -17,7 +18,7 @@ exports.getDeals = async (req, res) => {
       .sort({ order: 1, createdAt: -1 });
     res.json({ success: true, deals });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -28,14 +29,14 @@ exports.getDeal = async (req, res) => {
     if (!deal) return res.status(404).json({ success: false, message: 'Deal not found' });
     res.json({ success: true, deal });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.createDeal = async (req, res) => {
   try {
     const deal = await Deal.create({
-      ...req.body,
+      ...pick(req.body, ['title', 'value', 'stage', 'contactId', 'contactIds', 'expectedCloseDate', 'notes', 'priority', 'order']),
       tenantId: req.tenant._id,
       userId: req.user._id
     });
@@ -51,14 +52,14 @@ exports.createDeal = async (req, res) => {
     });
     res.status(201).json({ success: true, deal });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.updateDeal = async (req, res) => {
   try {
     const old = await Deal.findOne({ _id: req.params.id, tenantId: req.tenant._id });
-    const deal = await Deal.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenant._id }, { ...req.body, updatedAt: new Date() }, { new: true });
+    const deal = await Deal.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenant._id }, { ...pick(req.body, ['title', 'value', 'stage', 'contactId', 'contactIds', 'expectedCloseDate', 'notes', 'priority', 'order']), updatedAt: new Date() }, { new: true });
     if (!deal) return res.status(404).json({ success: false, message: 'Deal not found' });
     if (old && old.stage !== deal.stage) {
       await Activity.create({
@@ -74,7 +75,7 @@ exports.updateDeal = async (req, res) => {
     }
     res.json({ success: true, deal });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -84,7 +85,7 @@ exports.deleteDeal = async (req, res) => {
     if (!deal) return res.status(404).json({ success: false, message: 'Deal not found' });
     res.json({ success: true, message: 'Deal deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -114,7 +115,7 @@ exports.updateDealStage = async (req, res) => {
     }
     res.json({ success: true, deal });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -127,7 +128,7 @@ exports.reorderDeals = async (req, res) => {
     await Deal.bulkWrite(ops);
     res.json({ success: true, message: 'Reordered' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -149,6 +150,6 @@ exports.getDealStats = async (req, res) => {
       totalPipeline: totalValue[0]?.total || 0
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

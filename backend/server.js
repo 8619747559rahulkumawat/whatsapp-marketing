@@ -36,7 +36,7 @@ const app = express();
 const server = http.createServer(app);
 app.set('trust proxy', 1);
 
-const corsOrigin = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true;
+const corsOrigin = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : ['http://localhost:5173', 'http://localhost:3000'];
 const io = new Server(server, {
   cors: {
     origin: corsOrigin,
@@ -49,6 +49,21 @@ const io = new Server(server, {
 
 app.set('io', io);
 setIoInstance(io);
+
+app.use((req, res, next) => {
+  req.requestId = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  res.setHeader('X-Request-Id', req.requestId);
+  next();
+});
+
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const duration = Date.now() - start;
+    console.log(`[${req.requestId}] ${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms`);
+  });
+  next();
+});
 
 const limiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 900000,
@@ -64,10 +79,16 @@ const limiter = rateLimit({
 });
 
 app.use(require('compression')());
-app.use(require('helmet')({ crossOriginResourcePolicy: false }));
-app.use(cors({ origin: corsOrigin, credentials: true }));
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(require('helmet')({
+  crossOriginResourcePolicy: false,
+  contentSecurityPolicy: false,
+}));
+app.use(cors({
+  origin: process.env.NODE_ENV === 'production' ? corsOrigin : true,
+  credentials: true
+}));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 const uploadDir = path.join(__dirname, process.env.UPLOAD_DIR || 'uploads');
@@ -319,16 +340,51 @@ if (fs.existsSync(frontendDist)) {
   console.log('Serving frontend from:', frontendDist);
 }
 
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  next();
+});
+
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ success: false, message: 'Request body too large' });
+  }
+  next(err);
+});
+
 app.use(errorHandler);
+
+process.on('SIGTERM', () => {
+  console.log('[Server] SIGTERM received. Shutting down gracefully...');
+  server.close(() => {
+    mongoose.connection.close(false).then(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(1), 10000);
+});
+
+process.on('SIGINT', () => {
+  console.log('[Server] SIGINT received. Shutting down gracefully...');
+  server.close(() => {
+    mongoose.connection.close(false).then(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(1), 10000);
+});
 
 io.on('connection', (socket) => {
   console.log(`Socket connected: ${socket.id}`);
 
   socket.on('join:session', async (sessionId) => {
-    if (!sessionId) return;
-    socket.join(`session_${sessionId}`);
+    if (!sessionId || typeof sessionId !== 'string') return;
+    const token = socket.handshake?.auth?.token;
+    if (!token) return;
     try {
-      const session = await Session.findOne({ sessionId }).select('qr status phone');
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const session = await Session.findOne({ sessionId }).select('qr status phone userId');
+      if (!session) return;
+      if (decoded.role !== 'admin' && decoded.role !== 'super_admin' && String(session.userId) !== decoded.id) return;
+      socket.join(`session_${sessionId}`);
       if (session?.qr) {
         socket.emit('qr:generated', { sessionId, qr: session.qr });
       }
@@ -450,7 +506,15 @@ async function bootstrapDatabase() {
       await aiService.loadAIKeysFromDB();
       schedulerService.startScheduler(io).catch((err) => console.error('Scheduler start error:', err));
 
-      // Auto-reset corrupted sessions on Render deploy (stamp changes with each deploy)
+      // Validate required env vars at startup
+  const requiredVars = ['JWT_SECRET', 'MONGODB_URI'];
+  const missingVars = requiredVars.filter(v => !process.env[v]);
+  if (missingVars.length > 0) {
+    console.error(`[Startup] FATAL: Missing required environment variables: ${missingVars.join(', ')}`);
+    process.exit(1);
+  }
+
+  // Auto-reset corrupted sessions on Render deploy (stamp changes with each deploy)
       if (process.env.RENDER_DEPLOY_ID || process.env.RENDER_GIT_COMMIT) {
         try {
           const sessionsDir = path.join(__dirname, process.env.SESSIONS_DIR || 'sessions');

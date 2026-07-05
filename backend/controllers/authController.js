@@ -4,6 +4,8 @@ const User = require('../models/User');
 const { generateApiKey } = require('../utils/helpers');
 const { sendEmail } = require('../services/emailService');
 
+const loginAttempts = new Map();
+
 const generateToken = (user) => {
   return jwt.sign(
     { id: user._id, role: user.role, email: user.email },
@@ -25,8 +27,24 @@ exports.login = async (req, res) => {
     if (!email || !password) {
       return res.status(400).json({ success: false, message: 'Email and password required' });
     }
+
+    const ip = req.ip || req.connection.remoteAddress;
+    const attemptKey = `${email.toLowerCase()}:${ip}`;
+    const now = Date.now();
+    const attemptData = loginAttempts.get(attemptKey) || { count: 0, firstAttempt: now, lockedUntil: 0 };
+    if (attemptData.lockedUntil > now) {
+      const remaining = Math.ceil((attemptData.lockedUntil - now) / 1000);
+      return res.status(429).json({ success: false, message: `Too many attempts. Try again in ${remaining}s` });
+    }
+    if (attemptData.count >= 5 && attemptData.count < 10) {
+      attemptData.lockedUntil = now + 30000;
+      loginAttempts.set(attemptKey, attemptData);
+      return res.status(429).json({ success: false, message: 'Too many attempts. Try again in 30s' });
+    }
+
     const user = await User.findOne({ email: email.toLowerCase() }).populate('tenantId');
     if (!user) {
+      loginAttempts.set(attemptKey, { count: attemptData.count + 1, firstAttempt: attemptData.firstAttempt, lockedUntil: 0 });
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
     if (!user.isActive) {
@@ -34,8 +52,11 @@ exports.login = async (req, res) => {
     }
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
+      loginAttempts.set(attemptKey, { count: attemptData.count + 1, firstAttempt: attemptData.firstAttempt, lockedUntil: 0 });
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
+
+    loginAttempts.delete(attemptKey);
     user.lastLogin = new Date();
     await user.save();
     const token = generateToken(user);
@@ -57,7 +78,7 @@ exports.login = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -147,7 +168,7 @@ exports.register = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -164,7 +185,7 @@ exports.getMe = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -185,7 +206,7 @@ exports.updateProfile = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -219,6 +240,6 @@ exports.changePassword = async (req, res) => {
     await user.save();
     res.json({ success: true, message: 'Password updated' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

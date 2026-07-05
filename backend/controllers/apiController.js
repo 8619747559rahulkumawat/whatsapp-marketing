@@ -26,7 +26,8 @@ const validateApiKey = async (req, res, next) => {
     if (!apiKey) {
       return res.status(401).json({ success: false, message: 'API key required' });
     }
-    const keyDoc = await ApiKey.findOne({ key: apiKey, isActive: true }).populate('userId');
+    const { hashApiKey } = require('../utils/helpers');
+    const keyDoc = await ApiKey.findOne({ key: hashApiKey(apiKey), isActive: true }).populate('userId');
     if (!keyDoc) {
       return res.status(401).json({ success: false, message: 'Invalid API key' });
     }
@@ -44,33 +45,47 @@ const validateApiKey = async (req, res, next) => {
     req.apiKeyDoc = keyDoc;
     next();
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.getApiKeys = async (req, res) => {
   try {
     const keys = await ApiKey.find({ userId: req.user._id }).sort({ createdAt: -1 });
-    res.json({ success: true, keys });
+    const masked = keys.map(k => ({ ...k.toObject(), key: `${k.key.substring(0, 8)}...` }));
+    res.json({ success: true, keys: masked });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.createApiKey = async (req, res) => {
   try {
     const { name, permissions, webhookUrl } = req.body;
+    if (!name || typeof name !== 'string' || name.trim().length < 2) {
+      return res.status(400).json({ success: false, message: 'API key name is required (min 2 characters)' });
+    }
+    if (name.length > 100) {
+      return res.status(400).json({ success: false, message: 'API key name too long (max 100 characters)' });
+    }
+    const allowedPerms = ['send', 'bulk', 'contacts', 'reports', 'templates', 'webhook'];
+    const perms = Array.isArray(permissions) ? permissions.filter(p => allowedPerms.includes(p)) : ['send'];
+    if (webhookUrl && !isValidWebhookUrl(webhookUrl)) {
+      return res.status(400).json({ success: false, message: 'Invalid webhook URL' });
+    }
+    const rawKey = generateApiKey();
+    const { hashApiKey } = require('../utils/helpers');
     const key = await ApiKey.create({
+      tenantId: req.user.tenantId || req.user._id,
       userId: req.user._id,
-      tenantId: req.user.tenantId,
-      name,
-      key: generateApiKey(),
+      name: name.trim(),
+      key: hashApiKey(rawKey),
       permissions: permissions || ['send'],
       webhookUrl: webhookUrl || ''
     });
-    res.status(201).json({ success: true, key });
+    res.status(201).json({ success: true, key: { ...key.toObject(), key: rawKey } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -82,7 +97,7 @@ exports.deleteApiKey = async (req, res) => {
     }
     res.json({ success: true, message: 'API key deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -121,7 +136,7 @@ exports.apiSendMessage = async (req, res) => {
     }
     res.json({ success: true, messageId: msg._id, status: waId ? 'sent' : 'failed' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -161,7 +176,7 @@ exports.apiSendBulk = async (req, res) => {
     }
     res.json({ success: true, results });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -212,7 +227,7 @@ exports.apiSendCloudTemplateBatch = async (req, res) => {
       job
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -224,7 +239,7 @@ exports.apiGetCloudBatchStatus = async (req, res) => {
     }
     res.json({ success: true, job });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -248,7 +263,7 @@ exports.apiCreateContact = async (req, res) => {
     });
     res.status(201).json({ success: true, contact });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -257,7 +272,7 @@ exports.apiGetReports = async (req, res) => {
     const filter = { userId: req.apiUser._id };
     if (req.query.status) filter.status = req.query.status;
     if (req.query.limit) {
-      const messages = await Message.find(filter).sort({ createdAt: -1 }).limit(parseInt(req.query.limit));
+      const messages = await Message.find(filter).sort({ createdAt: -1 }).limit(Math.min(parseInt(req.query.limit) || 50, 200));
       return res.json({ success: true, messages });
     }
     const total = await Message.countDocuments(filter);
@@ -266,7 +281,7 @@ exports.apiGetReports = async (req, res) => {
     const failed = await Message.countDocuments({ ...filter, status: 'failed' });
     res.json({ success: true, stats: { total, sent, delivered, failed } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -288,7 +303,7 @@ exports.apiWebhook = async (req, res) => {
     });
     res.json({ success: true, message: 'Webhook triggered' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 

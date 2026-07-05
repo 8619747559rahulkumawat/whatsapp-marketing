@@ -1,6 +1,7 @@
 const WebForm = require('../models/WebForm');
 const Contact = require('../models/Contact');
 const Activity = require('../models/Activity');
+const { pick } = require('../utils/response');
 
 exports.getWebForms = async (req, res) => {
   try {
@@ -9,7 +10,7 @@ exports.getWebForms = async (req, res) => {
     const forms = await WebForm.find(filter).sort({ createdAt: -1 });
     res.json({ success: true, forms });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -19,20 +20,20 @@ exports.getWebForm = async (req, res) => {
     if (!form) return res.status(404).json({ success: false, message: 'Web form not found' });
     res.json({ success: true, form });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.createWebForm = async (req, res) => {
   try {
     const form = await WebForm.create({
-      ...req.body,
+      ...pick(req.body, ['title', 'description', 'fields', 'redirectUrl', 'submitButtonText', 'isActive', 'notifyEmail', 'thankYouMessage']),
       tenantId: req.tenant._id,
       userId: req.user._id
     });
     res.status(201).json({ success: true, form });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -40,13 +41,13 @@ exports.updateWebForm = async (req, res) => {
   try {
     const form = await WebForm.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenant._id },
-      { ...req.body, updatedAt: new Date() },
+      { ...pick(req.body, ['title', 'description', 'fields', 'redirectUrl', 'submitButtonText', 'isActive', 'notifyEmail', 'thankYouMessage']), updatedAt: new Date() },
       { new: true }
     );
     if (!form) return res.status(404).json({ success: false, message: 'Web form not found' });
     res.json({ success: true, form });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -56,7 +57,7 @@ exports.deleteWebForm = async (req, res) => {
     if (!form) return res.status(404).json({ success: false, message: 'Web form not found' });
     res.json({ success: true, message: 'Web form deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -93,7 +94,7 @@ exports.submitWebForm = async (req, res) => {
     await WebForm.findByIdAndUpdate(form._id, { $inc: { submissions: 1 } });
     res.json({ success: true, message: form.successMessage, redirectUrl: form.redirectUrl || null });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -103,6 +104,6 @@ exports.getPublicForm = async (req, res) => {
     if (!form) return res.status(404).json({ success: false, message: 'Form not found' });
     res.json({ success: true, form });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

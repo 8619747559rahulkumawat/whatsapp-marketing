@@ -16,7 +16,7 @@ const getAIAnalytics = async (req, res) => {
     ]);
     res.json({ success: true, analytics: { totalChats, totalKnowledge, totalSmartReplies, recentActivity } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -27,7 +27,7 @@ const getChatHistory = async (req, res) => {
     const messages = await AIChat.find(filter).sort({ createdAt: -1 }).limit(50);
     res.json({ success: true, messages: messages.reverse() });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -48,7 +48,7 @@ const chat = async (req, res) => {
 
     res.json({ success: true, reply, sessionId: session });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -63,7 +63,7 @@ const smartReply = async (req, res) => {
     });
     res.json({ success: true, reply });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -78,7 +78,7 @@ const analyzeSentiment = async (req, res) => {
     });
     res.json({ success: true, sentiment });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -93,7 +93,7 @@ const optimizeMessage = async (req, res) => {
     });
     res.json({ success: true, optimized });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -103,7 +103,7 @@ const getSuggestions = async (req, res) => {
     const suggestion = await aiService.generateSuggestion(context);
     res.json({ success: true, suggestion });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -136,7 +136,7 @@ const checkOllamaStatus = async (req, res) => {
     }
     res.json({ success: true, available: true, provider: 'local', openaiConfigured: false, geminiConfigured: false, localAvailable: true, message: 'Built-in AI active! No API key needed. Ask me anything about WhatsApp marketing.' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -161,7 +161,7 @@ const setOpenAIKey = async (req, res) => {
     }
     res.json({ success: true, message: 'OpenAI API key configured successfully' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -172,7 +172,7 @@ const getOpenAIKey = async (req, res) => {
     });
     res.json({ success: true, configured: !!setting, model: process.env.OPENAI_MODEL || 'gpt-4o-mini' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -188,7 +188,7 @@ const setGeminiKey = async (req, res) => {
     );
     res.json({ success: true, message: 'Google Gemini API key configured successfully! AI is now ready.' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -199,7 +199,7 @@ const getGeminiKey = async (req, res) => {
     });
     res.json({ success: true, configured: !!setting });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -210,7 +210,7 @@ const getKnowledgeBases = async (req, res) => {
     const docs = await KnowledgeBase.find(filter).sort({ createdAt: -1 });
     res.json({ success: true, knowledgeBases: docs });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -254,7 +254,7 @@ const uploadKnowledgeBase = async (req, res) => {
 
     res.json({ success: true, knowledgeBase: existingKb });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -270,7 +270,7 @@ const deleteKnowledgeBase = async (req, res) => {
     }
     res.json({ success: true, message: 'Knowledge base deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -279,7 +279,7 @@ const checkOpenAIStatus = async (req, res) => {
     const openaiSetting = await Setting.findOne({ key: 'openai_api_key', tenantId: req.tenant?._id || req.user.tenantId });
     res.json({ success: true, hasKey: !!openaiSetting?.value, configured: !!openaiSetting?.value });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -306,7 +306,7 @@ const createKnowledgeBase = async (req, res) => {
     });
     res.status(201).json({ success: true, knowledgeBase: kb });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -318,7 +318,7 @@ const getKnowledgeBaseChunks = async (req, res) => {
     if (!kb) return res.status(404).json({ success: false, message: 'Knowledge base not found' });
     res.json({ success: true, chunks: kb.chunks || [] });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -331,7 +331,7 @@ const searchKnowledgeBase = async (req, res) => {
     );
     res.json({ success: true, results });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -363,7 +363,7 @@ const trainFromWebsite = async (req, res) => {
     });
     res.json({ success: true, knowledgeBase: kb });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 

@@ -23,7 +23,7 @@ export default class ErrorBoundary extends Component {
             <div className="text-4xl mb-4">⚠️</div>
             <h2 className="text-xl font-bold text-white mb-2">Something went wrong</h2>
             <p className="text-gray-400 text-sm mb-6">
-              {this.state.error?.message || 'Failed to load this page. Please try again.'}
+              {process.env.NODE_ENV === 'development' ? (this.state.error?.message || '') : 'Failed to load this page. Please try again.'}
             </p>
             <button
               onClick={this.handleRetry}

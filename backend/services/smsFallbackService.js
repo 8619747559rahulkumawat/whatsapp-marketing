@@ -105,8 +105,10 @@ const checkWhatsAppStatusAndFallback = async (messageDoc, tenantId, userId) => {
   const startTime = Date.now();
   let checked = false;
 
+  const Message = require('../models/Message');
+
   while (Date.now() - startTime < timeout) {
-    const updated = await require('../models/Message').findById(messageDoc._id).lean();
+    const updated = await Message.findById(messageDoc._id).lean();
     if (!updated) break;
     if (updated.status === 'delivered' || updated.status === 'read') {
       return { success: true, waStatus: updated.status, fallbackTriggered: false };
@@ -123,7 +125,7 @@ const checkWhatsAppStatusAndFallback = async (messageDoc, tenantId, userId) => {
     await new Promise(r => setTimeout(r, 2000));
   }
 
-  const finalCheck = await require('../models/Message').findById(messageDoc._id).lean();
+  const finalCheck = await Message.findById(messageDoc._id).lean();
   if (!finalCheck || finalCheck.status === 'failed' || finalCheck.status === 'queued') {
     return executeSmsFallback(messageDoc, tenantId, userId);
   }

@@ -52,7 +52,7 @@ exports.getSessions = async (req, res) => {
     }
   } catch (err) {
     console.error('Error in getSessions:', err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -72,7 +72,7 @@ exports.createSession = async (req, res) => {
     });
     res.status(201).json({ success: true, session });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -89,7 +89,7 @@ exports.getSessionQr = async (req, res) => {
       status: qrState?.status || session.status
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -98,7 +98,7 @@ exports.disconnectSession = async (req, res) => {
     await whatsappService.disconnectSession(req.params.id);
     res.json({ success: true, message: 'Session disconnected' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -107,7 +107,7 @@ exports.deleteSession = async (req, res) => {
     await whatsappService.removeSession(req.params.id);
     res.json({ success: true, message: 'Session removed' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -124,7 +124,7 @@ exports.reconnectSession = async (req, res) => {
     });
     res.json({ success: true, message: 'Reconnecting...' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -133,7 +133,7 @@ exports.getGroups = async (req, res) => {
     const groups = await whatsappService.getGroups(req.params.id);
     res.json({ success: true, groups });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -142,7 +142,7 @@ exports.getSessionStatus = async (req, res) => {
     const status = await whatsappService.getConnectionStatus(req.params.id);
     res.json({ success: true, ...status });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -163,7 +163,7 @@ exports.pairingCode = async (req, res) => {
     res.json({ success: true, pairingCode: result.pairingCode });
   } catch (err) {
     console.error('[PairingCode] Error:', err.message);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -206,7 +206,7 @@ exports.getContactChat = async (req, res) => {
     messages.sort((a, b) => a.timestamp - b.timestamp);
     res.json({ success: true, messages, total: messages.length });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -234,7 +234,7 @@ exports.getSessionDiagnostics = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -763,7 +763,7 @@ exports.getSessionDebug = async (req, res) => {
       databaseCollections
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -779,7 +779,7 @@ exports.getContactCount = async (req, res) => {
     const groupMembers = groupScrapes.reduce((sum, s) => sum + (s.participants?.length || 0), 0);
     res.json({ success: true, count: count + groupMembers, dbContacts: count, scrapedContacts: scrapedCount, groupMembers });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 

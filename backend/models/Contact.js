@@ -3,7 +3,13 @@ const mongoose = require('mongoose');
 const contactSchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', required: true },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  phone: { type: String, required: true, trim: true },
+  phone: {
+    type: String, required: true, trim: true,
+    validate: {
+      validator: (v) => /^\+?\d{7,15}$/.test(v.replace(/[^\d+]/g, '')),
+      message: 'Invalid phone number format'
+    }
+  },
   name: { type: String, trim: true },
   email: { type: String, lowercase: true, trim: true },
   city: { type: String, trim: true },

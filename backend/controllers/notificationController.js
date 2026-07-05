@@ -6,11 +6,11 @@ exports.getNotifications = async (req, res) => {
     if (req.query.unread === 'true') filter.read = false;
     const notifications = await Notification.find(filter)
       .sort({ createdAt: -1 })
-      .limit(parseInt(req.query.limit) || 50);
+      .limit(Math.min(parseInt(req.query.limit) || 50, 100));
     const unreadCount = await Notification.countDocuments({ ...filter, read: false });
     res.json({ success: true, notifications, unreadCount });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -27,7 +27,7 @@ exports.markRead = async (req, res) => {
     }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -47,7 +47,7 @@ exports.createNotification = async (req, res) => {
     }
     res.status(201).json({ success: true, notification });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -56,6 +56,6 @@ exports.deleteNotification = async (req, res) => {
     await Notification.findOneAndDelete({ _id: req.params.id, tenantId: req.tenant._id, userId: req.user._id });
     res.json({ success: true, message: 'Notification deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

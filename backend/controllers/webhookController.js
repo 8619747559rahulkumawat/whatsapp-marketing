@@ -1,24 +1,25 @@
-const Webhook = require('../models/Webhook');
+const Webhook = require('../models/WebhookEndpoint');
 const axios = require('axios');
+const { pick } = require('../utils/response');
 
 exports.getWebhooks = async (req, res) => {
   try {
     const webhooks = await Webhook.find({ tenantId: req.tenant._id }).sort({ createdAt: -1 });
     res.json({ success: true, webhooks });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.createWebhook = async (req, res) => {
   try {
     const webhook = await Webhook.create({
-      ...req.body, tenantId: req.tenant._id, userId: req.user._id,
+      ...pick(req.body, ['name', 'url', 'events', 'headers', 'isActive', 'retryConfig']), tenantId: req.tenant._id, userId: req.user._id,
       secret: require('crypto').randomBytes(16).toString('hex')
     });
     res.status(201).json({ success: true, webhook });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -26,12 +27,12 @@ exports.updateWebhook = async (req, res) => {
   try {
     const webhook = await Webhook.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenant._id },
-      { ...req.body, updatedAt: new Date() }, { new: true }
+      { ...pick(req.body, ['name', 'url', 'events', 'headers', 'isActive', 'retryConfig']), updatedAt: new Date() }, { new: true }
     );
     if (!webhook) return res.status(404).json({ success: false, message: 'Webhook not found' });
     res.json({ success: true, webhook });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -41,7 +42,7 @@ exports.deleteWebhook = async (req, res) => {
     if (!webhook) return res.status(404).json({ success: false, message: 'Webhook not found' });
     res.json({ success: true, message: 'Webhook deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 

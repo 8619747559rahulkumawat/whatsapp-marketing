@@ -21,7 +21,7 @@ exports.getQuotes = async (req, res) => {
     const quotes = await Quote.find(filter).sort({ createdAt: -1 });
     res.json({ success: true, quotes });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -31,7 +31,7 @@ exports.getQuote = async (req, res) => {
     if (!quote) return res.status(404).json({ success: false, message: 'Quote not found' });
     res.json({ success: true, quote });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -76,7 +76,7 @@ exports.createQuote = async (req, res) => {
     });
     res.status(201).json({ success: true, quote });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -104,7 +104,7 @@ exports.updateQuote = async (req, res) => {
     if (!quote) return res.status(404).json({ success: false, message: 'Quote not found' });
     res.json({ success: true, quote });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -114,7 +114,7 @@ exports.deleteQuote = async (req, res) => {
     if (!quote) return res.status(404).json({ success: false, message: 'Quote not found' });
     res.json({ success: true, message: 'Quote deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -128,6 +128,6 @@ exports.updateQuoteStatus = async (req, res) => {
     if (!quote) return res.status(404).json({ success: false, message: 'Quote not found' });
     res.json({ success: true, quote });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

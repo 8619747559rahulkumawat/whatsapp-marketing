@@ -10,7 +10,7 @@ exports.getFlows = async (req, res) => {
     const flows = await AutomationFlow.find(filter).sort({ createdAt: -1 });
     res.json({ success: true, flows });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -20,7 +20,7 @@ exports.getFlow = async (req, res) => {
     if (!flow) return res.status(404).json({ success: false, message: 'Flow not found' });
     res.json({ success: true, flow });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -40,7 +40,7 @@ exports.createFlow = async (req, res) => {
     });
     res.status(201).json({ success: true, flow });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -59,7 +59,7 @@ exports.updateFlow = async (req, res) => {
     if (!flow) return res.status(404).json({ success: false, message: 'Flow not found' });
     res.json({ success: true, flow });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -69,7 +69,7 @@ exports.deleteFlow = async (req, res) => {
     if (!flow) return res.status(404).json({ success: false, message: 'Flow not found' });
     res.json({ success: true, message: 'Flow deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -87,7 +87,7 @@ exports.toggleFlowStatus = async (req, res) => {
     if (!flow) return res.status(404).json({ success: false, message: 'Flow not found' });
     res.json({ success: true, flow });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -106,7 +106,7 @@ exports.executeFlow = async (req, res) => {
     });
     res.json({ success: true, message: 'Flow execution started' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -127,6 +127,6 @@ exports.saveCampaignFlow = async (req, res) => {
     if (!campaign) return res.status(404).json({ success: false, message: 'Campaign not found' });
     res.json({ success: true, campaign });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

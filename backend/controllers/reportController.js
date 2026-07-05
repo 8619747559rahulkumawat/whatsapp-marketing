@@ -41,7 +41,7 @@ exports.getDashboardStats = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -94,7 +94,7 @@ exports.getDeliveryReports = async (req, res) => {
       });
     }
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -134,7 +134,7 @@ exports.getCampaignReports = async (req, res) => {
       res.json({ success: true, campaigns });
     }
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -159,7 +159,7 @@ exports.getMonthlyStats = async (req, res) => {
     ]);
     res.json({ success: true, stats: messages });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -193,6 +193,6 @@ exports.exportReport = async (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename=report.csv');
     res.send(csv);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

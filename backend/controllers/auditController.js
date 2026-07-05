@@ -22,7 +22,7 @@ exports.getAuditLogs = async (req, res) => {
     ]);
     res.json({ success: true, logs, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -49,7 +49,7 @@ exports.getAuditStats = async (req, res) => {
     const uniqueActions = actionDistribution.length;
     res.json({ success: true, stats: { totalLogs, actionDistribution, todayCount, uniqueUsers, uniqueActions } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -61,6 +61,6 @@ exports.clearAuditLogs = async (req, res) => {
     const result = await AuditLog.deleteMany({ tenantId: req.tenant._id, timestamp: { $lt: cutoff } });
     res.json({ success: true, message: `Cleared ${result.deletedCount} logs older than ${days} days` });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

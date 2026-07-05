@@ -51,7 +51,7 @@ exports.sendMessage = async (req, res) => {
     res.json({ success: true, message: msg });
   } catch (err) {
     console.error(`[MessageController] sendMessage FAILED:`, err.message);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -61,84 +61,114 @@ exports.sendBulk = async (req, res) => {
     if (!sessionId || !Array.isArray(contacts) || contacts.length === 0 || !message) {
       return res.status(400).json({ success: false, message: 'sessionId, contacts array, and message are required' });
     }
-    const safeDelay = Math.max(4000, parseInt(delay) || 4000);
-    const BATCH_SIZE = 5;
-    const results = [];
-    const io = req.app.get('io');
-    console.log(`[MessageController] sendBulk START: ${contacts.length} contacts, delay=${safeDelay}ms`);
 
-    const sendOne = async (contact, index) => {
-      const phone = formatPhoneNumber(contact.phone);
-      const lastTen = phone.replace(/[^0-9]/g, '').slice(-10);
-      try {
-        let result;
-        if (buttons && buttons.length > 0) {
-          result = await whatsappService.sendButtonMessage(sessionId, phone, message, buttons);
-        } else if (mediaUrl && messageType !== 'text') {
-          result = await whatsappService.sendMediaMessage(sessionId, phone, mediaUrl, messageType, message);
-        } else {
-          result = await whatsappService.sendTextMessage(sessionId, phone, message);
+    const lockKey = `bulk_${sessionId}`;
+    if (sessionLocks.has(lockKey)) {
+      return res.status(429).json({ success: false, message: 'A bulk send is already running for this session. Please wait.' });
+    }
+    sessionLocks.set(lockKey, true);
+
+    try {
+      const safeDelay = Math.max(4000, parseInt(delay) || 4000);
+      const BATCH_SIZE = 5;
+      const CHECK_INTERVAL = 5;
+      const results = [];
+      const io = req.app.get('io');
+
+      const ready = whatsappService.isSessionConnected(sessionId);
+      if (!ready) {
+        return res.status(400).json({ success: false, message: 'WhatsApp session is not connected. Please scan QR code first.' });
+      }
+
+      console.log(`[MessageController] sendBulk START: ${contacts.length} contacts, delay=${safeDelay}ms`);
+
+      const sendOne = async (contact, index) => {
+        const phone = formatPhoneNumber(contact.phone);
+        const lastTen = phone.replace(/[^0-9]/g, '').slice(-10);
+        try {
+          let result;
+          if (buttons && buttons.length > 0) {
+            result = await whatsappService.sendButtonMessage(sessionId, phone, message, buttons);
+          } else if (mediaUrl && messageType !== 'text') {
+            result = await whatsappService.sendMediaMessage(sessionId, phone, mediaUrl, messageType, message);
+          } else {
+            result = await whatsappService.sendTextMessage(sessionId, phone, message);
+          }
+          const waId = result?.id || '';
+          const recipJid = result?.remoteJid || '';
+          const msg = await Message.create({
+            userId: req.user._id,
+            tenantId: req.tenant?._id || req.user.tenantId,
+            sessionId,
+            to: phone,
+            waMessageId: waId,
+            recipientJid: recipJid,
+            messageType: messageType || 'text',
+            content: message,
+            mediaUrl: mediaUrl || '',
+            status: waId ? 'sent' : 'failed',
+            sentAt: new Date()
+          });
+          console.log(`[MessageController] sendBulk [${index + 1}] ...${lastTen} => ${waId ? 'SENT' : 'FAILED'}`);
+          return { phone, status: waId ? 'sent' : 'failed', messageId: msg._id };
+        } catch (err) {
+          console.error(`[MessageController] sendBulk [${index + 1}] ...${lastTen} FAILED: ${err.message}`);
+          return { phone, status: 'failed', error: err.message || 'Unknown' };
         }
-        const waId = result?.id || '';
-        const recipJid = result?.remoteJid || '';
-        // Await DB write to prevent race conditions
-        const msg = await Message.create({
-          userId: req.user._id,
-          tenantId: req.tenant?._id || req.user.tenantId,
-          sessionId,
-          to: phone,
-          waMessageId: waId,
-          recipientJid: recipJid,
-          messageType: messageType || 'text',
-          content: message,
-          mediaUrl: mediaUrl || '',
-          status: waId ? 'sent' : 'failed',
-          sentAt: new Date()
-        });
-        console.log(`[MessageController] sendBulk [${index + 1}] ...${lastTen} => ${waId ? 'SENT' : 'FAILED'}`);
-        return { phone, status: waId ? 'sent' : 'failed', messageId: msg._id };
-      } catch (err) {
-        console.error(`[MessageController] sendBulk [${index + 1}] ...${lastTen} FAILED: ${err.message}`);
-        return { phone, status: 'failed', error: err.message || 'Unknown' };
-      }
-    };
+      };
 
-    // Process sequentially to respect anti-ban delays and prevent race conditions
-    for (let i = 0; i < contacts.length; i++) {
-      const result = await sendOne(contacts[i], i);
-      results.push(result);
+      // Process sequentially to respect anti-ban delays and prevent race conditions
+      for (let i = 0; i < contacts.length; i++) {
+        // Early abort if session disconnected
+        if (i > 0 && i % CHECK_INTERVAL === 0) {
+          const stillConnected = whatsappService.isSessionConnected(sessionId);
+          if (!stillConnected) {
+            console.log(`[MessageController] sendBulk: Session lost at contact ${i + 1}, aborting early`);
+            results.push(...contacts.slice(i).map((c, idx) => ({
+              phone: c.phone || 'unknown',
+              status: 'skipped',
+              error: 'Session disconnected during send'
+            })));
+            break;
+          }
+        }
 
-      if (io && (i + 1) % BATCH_SIZE === 0) {
-        io.to('admin_room').emit('bulk:progress', {
-          sent: results.filter(r => r.status === 'sent').length,
-          failed: results.filter(r => r.status === 'failed').length,
-          total: contacts.length
-        });
+        const result = await sendOne(contacts[i], i);
+        results.push(result);
+
+        if (io && (i + 1) % BATCH_SIZE === 0) {
+          io.to('admin_room').emit('bulk:progress', {
+            sent: results.filter(r => r.status === 'sent').length,
+            failed: results.filter(r => r.status === 'failed').length,
+            total: contacts.length
+          });
+        }
+
+        if (i < contacts.length - 1) {
+          await new Promise(r => setTimeout(r, safeDelay));
+        }
+        if ((i + 1) % 10 === 0 && i < contacts.length - 1) {
+          console.log(`[MessageController] sendBulk: 10-message checkpoint, pausing 30s...`);
+          await new Promise(r => setTimeout(r, 30000));
+        }
       }
 
-      if (i < contacts.length - 1) {
-        await new Promise(r => setTimeout(r, safeDelay));
+      if (req.user.role !== 'admin') {
+        results.forEach(r => { r.phone = '[Private]'; });
       }
-      // Extra long pause every 10 messages to avoid rate limits
-      if ((i + 1) % 10 === 0 && i < contacts.length - 1) {
-        console.log(`[MessageController] sendBulk: 10-message checkpoint, pausing 30s...`);
-        await new Promise(r => setTimeout(r, 30000));
+      const sent = results.filter(r => r.status === 'sent').length;
+      const failed = results.filter(r => r.status === 'failed').length;
+      console.log(`[MessageController] sendBulk DONE: sent=${sent}, failed=${failed}, total=${contacts.length}`);
+      if (io) {
+        io.to('admin_room').emit('bulk:completed', { sent, failed, total: contacts.length });
       }
+      res.json({ success: true, results, sent, failed });
+    } finally {
+      sessionLocks.delete(lockKey);
     }
-
-    if (req.user.role === 'admin') {
-      results.forEach(r => { r.phone = '[Private]'; });
-    }
-    const sent = results.filter(r => r.status === 'sent').length;
-    const failed = results.filter(r => r.status === 'failed').length;
-    console.log(`[MessageController] sendBulk DONE: sent=${sent}, failed=${failed}, total=${contacts.length}`);
-    if (io) {
-      io.to('admin_room').emit('bulk:completed', { sent, failed, total: contacts.length });
-    }
-    res.json({ success: true, results, sent, failed });
   } catch (err) {
     console.error(`[MessageController] sendBulk ERROR:`, err.message);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -165,11 +195,28 @@ exports.sendBulkWithImage = async (req, res) => {
       return res.status(400).json({ success: false, message: 'sessionId and message required' });
     }
 
-    if (sessionLocks.get(sessionId)) {
+    if (req.file) {
+      const allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'video/mp4', 'video/3gpp', 'audio/ogg', 'audio/mpeg', 'application/pdf', 'text/plain', 'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'];
+      const maxSize = 100 * 1024 * 1024;
+      if (!allowedMimes.includes(req.file.mimetype)) {
+        return res.status(400).json({ success: false, message: `File type ${req.file.mimetype} is not supported. Allowed: images, videos, audio, PDF, text, PPT` });
+      }
+      if (req.file.size > maxSize) {
+        return res.status(400).json({ success: false, message: 'File too large. Maximum size is 100MB.' });
+      }
+    }
+
+    const lockKey = `bulk_${sessionId}`;
+    if (sessionLocks.has(lockKey)) {
       return res.status(429).json({ success: false, message: 'Another bulk send is already in progress for this session. Please wait.' });
     }
-    sessionLocks.set(sessionId, true);
+    sessionLocks.set(lockKey, true);
     try {
+      const ready = whatsappService.isSessionConnected(sessionId);
+      if (!ready) {
+        return res.status(400).json({ success: false, message: 'WhatsApp session is not connected. Please scan QR code first.' });
+      }
+
       const sendOne = async (contact) => {
         const phone = formatPhoneNumber(contact.phone);
         let result;
@@ -198,6 +245,14 @@ exports.sendBulkWithImage = async (req, res) => {
 
       const results = [];
       for (let i = 0; i < contacts.length; i++) {
+        if (i > 0 && i % 5 === 0) {
+          const stillConnected = whatsappService.isSessionConnected(sessionId);
+          if (!stillConnected) {
+            results.push(...contacts.slice(i).map(c => ({ phone: c.phone || 'unknown', status: 'skipped', error: 'Session disconnected during send' })));
+            break;
+          }
+        }
+
         const contact = contacts[i];
         try {
           const result = await sendOne(contact);
@@ -221,7 +276,7 @@ exports.sendBulkWithImage = async (req, res) => {
         }
       }
 
-      if (req.user.role === 'admin') {
+      if (req.user.role !== 'admin') {
         results.forEach(r => { r.phone = '[Private]'; });
       }
       const sent = results.filter(r => r.status === 'sent').length;
@@ -231,10 +286,10 @@ exports.sendBulkWithImage = async (req, res) => {
       }
       res.json({ success: true, results, sent, failed });
     } finally {
-      sessionLocks.delete(sessionId);
+      sessionLocks.delete(lockKey);
     }
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -283,7 +338,7 @@ exports.getMessages = async (req, res) => {
     }
   } catch (err) {
     console.error('Error in getMessages:', err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -333,7 +388,7 @@ exports.sendCloudTemplateBatch = async (req, res) => {
       job
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -345,7 +400,7 @@ exports.getCloudBatchStatus = async (req, res) => {
     }
     res.json({ success: true, job });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -357,7 +412,7 @@ exports.cancelCloudBatch = async (req, res) => {
     }
     res.json({ success: true, job });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -371,7 +426,7 @@ exports.updateMessageStatus = async (req, res) => {
     if (!msg) return res.status(404).json({ success: false, message: 'Message not found' });
     res.json({ success: true, message: msg });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -386,7 +441,7 @@ exports.getDailyStats = async (req, res) => {
     ]);
     res.json({ success: true, stats: stats.map(s => ({ date: s._id, count: s.count })) });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -403,7 +458,7 @@ exports.getUserStats = async (req, res) => {
     ]);
     res.json({ success: true, stats: stats.map(s => ({ status: s._id, count: s.count })) });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -415,6 +470,6 @@ exports.getMessage = async (req, res) => {
     }
     res.json({ success: true, message: msg });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

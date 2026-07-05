@@ -24,7 +24,7 @@ router.get('/settings', auth, tenantMiddleware, async (req, res) => {
       automationFlows: flows
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -47,7 +47,7 @@ router.get('/analytics', auth, tenantMiddleware, async (req, res) => {
     ]);
     res.json({ success: true, analytics: { totalFlows, abandonedCarts, orderNotifications } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 

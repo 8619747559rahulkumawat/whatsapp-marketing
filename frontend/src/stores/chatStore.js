@@ -6,21 +6,25 @@ export function getUnreadCount() {
 }
 
 export function setUnreadCount(n) {
-  unreadCount = n;
-  listeners.forEach(fn => fn(unreadCount));
+  unreadCount = Math.max(0, n);
+  listeners.forEach(fn => { try { fn(unreadCount); } catch {} });
 }
 
 export function incrementUnread() {
   unreadCount++;
-  listeners.forEach(fn => fn(unreadCount));
+  listeners.forEach(fn => { try { fn(unreadCount); } catch {} });
 }
 
 export function resetUnread() {
   unreadCount = 0;
-  listeners.forEach(fn => fn(unreadCount));
+  listeners.forEach(fn => { try { fn(unreadCount); } catch {} });
 }
 
 export function onUnreadChange(fn) {
   listeners.push(fn);
   return () => { listeners = listeners.filter(f => f !== fn); };
+}
+
+export function cleanup() {
+  listeners = [];
 }

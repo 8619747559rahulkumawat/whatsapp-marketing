@@ -8,7 +8,7 @@ exports.getSurveys = async (req, res) => {
     const surveys = await Survey.find(filter).sort({ createdAt: -1 });
     res.json({ success: true, surveys });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -18,7 +18,7 @@ exports.getSurvey = async (req, res) => {
     if (!survey) return res.status(404).json({ success: false, message: 'Survey not found' });
     res.json({ success: true, survey });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -29,7 +29,7 @@ exports.createSurvey = async (req, res) => {
     });
     res.status(201).json({ success: true, survey });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -41,7 +41,7 @@ exports.updateSurvey = async (req, res) => {
     if (!survey) return res.status(404).json({ success: false, message: 'Survey not found' });
     res.json({ success: true, survey });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -51,7 +51,7 @@ exports.deleteSurvey = async (req, res) => {
     if (!survey) return res.status(404).json({ success: false, message: 'Survey not found' });
     res.json({ success: true, message: 'Survey deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -78,7 +78,7 @@ exports.submitResponse = async (req, res) => {
     });
     res.status(201).json({ success: true, response });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -89,6 +89,6 @@ exports.getResponses = async (req, res) => {
       .sort({ submittedAt: -1 });
     res.json({ success: true, responses });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

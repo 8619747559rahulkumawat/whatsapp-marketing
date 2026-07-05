@@ -7,7 +7,7 @@ exports.getBalance = async (req, res) => {
     const user = await User.findById(req.user._id).select('credits totalCreditsUsed');
     res.json({ success: true, balance: user.credits, totalUsed: user.totalCreditsUsed });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -26,7 +26,7 @@ exports.getTransactions = async (req, res) => {
       pagination: { page, limit, total, pages: Math.ceil(total / limit) }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -52,7 +52,7 @@ exports.addCredits = async (req, res) => {
     });
     res.json({ success: true, balance: user.credits });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -81,6 +81,6 @@ exports.deductCredits = async (req, res) => {
     });
     res.json({ success: true, balance: user.credits });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

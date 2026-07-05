@@ -78,7 +78,7 @@ exports.getConversations = async (req, res) => {
     conversations.sort((a, b) => new Date(b.lastTime) - new Date(a.lastTime));
     res.json({ success: true, conversations });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -127,7 +127,7 @@ exports.sendMessage = async (req, res) => {
 
     res.status(201).json({ success: true, chat });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -164,7 +164,7 @@ exports.deleteConversation = async (req, res) => {
     });
     res.json({ success: true, message: 'Conversation deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -198,7 +198,7 @@ exports.deleteMessage = async (req, res) => {
     }
     return res.status(404).json({ success: false, message: 'Message not found or unauthorized' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -233,7 +233,7 @@ exports.getSupportMessages = async (req, res) => {
 
     res.json({ success: true, messages });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -316,7 +316,7 @@ exports.getSupportUsers = async (req, res) => {
       pagination: { page, limit, total, pages: Math.ceil(total / limit) }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -340,7 +340,7 @@ exports.markRead = async (req, res) => {
     }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -372,6 +372,6 @@ exports.updateMessageRead = async (req, res) => {
 
     res.json({ success: true, message: chat });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

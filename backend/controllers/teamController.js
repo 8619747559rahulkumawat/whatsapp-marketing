@@ -18,7 +18,7 @@ exports.getTeamMembers = async (req, res) => {
     ]);
     res.json({ success: true, members, pagination: { page, limit, total: totalCount, pages: Math.ceil(totalCount / limit) } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -41,7 +41,7 @@ exports.addTeamMember = async (req, res) => {
       .populate('addedBy', 'name email');
     res.status(201).json({ success: true, member: populated });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -56,7 +56,7 @@ exports.updateTeamMember = async (req, res) => {
     if (!member) return res.status(404).json({ success: false, message: 'Team member not found' });
     res.json({ success: true, member });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -66,7 +66,7 @@ exports.removeTeamMember = async (req, res) => {
     if (!member) return res.status(404).json({ success: false, message: 'Team member not found' });
     res.json({ success: true, message: 'Team member removed' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -79,7 +79,7 @@ exports.assignChat = async (req, res) => {
     await TeamMember.findByIdAndUpdate(memberId, { $addToSet: { assignedChats: chatId } });
     res.json({ success: true, message: 'Chat assigned' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -94,7 +94,7 @@ exports.addInternalNote = async (req, res) => {
     if (!chat) return res.status(404).json({ success: false, message: 'Chat not found' });
     res.json({ success: true, chat });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -113,6 +113,6 @@ exports.getSharedInbox = async (req, res) => {
     ]);
     res.json({ success: true, chats, pagination: { page, limit, total: totalCount, pages: Math.ceil(totalCount / limit) } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

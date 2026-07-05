@@ -5,32 +5,33 @@ const Tenant = require('../models/Tenant');
 const billingService = require('../services/billingService');
 const Transaction = require('../models/Transaction');
 const { calculatePagination } = require('../utils/helpers');
+const { pick } = require('../utils/response');
 
 exports.getPlans = async (req, res) => {
   try {
     const plans = await SubscriptionPlan.find({ isActive: true }).sort({ price: 1 });
     res.json({ success: true, plans });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.createPlan = async (req, res) => {
   try {
-    const plan = await SubscriptionPlan.create(req.body);
+    const plan = await SubscriptionPlan.create(pick(req.body, ['planId', 'name', 'price', 'currency', 'duration', 'features', 'isActive']));
     res.status(201).json({ success: true, plan });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.updatePlan = async (req, res) => {
   try {
-    const plan = await SubscriptionPlan.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+    const plan = await SubscriptionPlan.findByIdAndUpdate(req.params.id, pick(req.body, ['planId', 'name', 'price', 'currency', 'duration', 'features', 'isActive']), { new: true, runValidators: true });
     if (!plan) return res.status(404).json({ success: false, message: 'Plan not found' });
     res.json({ success: true, plan });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -39,7 +40,7 @@ exports.deletePlan = async (req, res) => {
     await SubscriptionPlan.findByIdAndUpdate(req.params.id, { isActive: false });
     res.json({ success: true, message: 'Plan deactivated' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -53,7 +54,7 @@ exports.getInvoices = async (req, res) => {
     ]);
     res.json({ success: true, invoices, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -71,7 +72,7 @@ exports.createInvoice = async (req, res) => {
     });
     res.status(201).json({ success: true, invoice });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -91,7 +92,7 @@ exports.createRazorpayOrder = async (req, res) => {
     });
     res.json({ success: true, order, invoice, credits, rate });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -116,7 +117,7 @@ exports.verifyRazorpayPayment = async (req, res) => {
     });
     res.json({ success: true, message: 'Payment successful', ...result });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -135,7 +136,7 @@ exports.createStripePaymentIntent = async (req, res) => {
     });
     res.json({ success: true, clientSecret: paymentIntent.client_secret, paymentIntentId: paymentIntent.id, invoice, credits, rate });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -157,7 +158,7 @@ exports.confirmStripePayment = async (req, res) => {
     await Invoice.findByIdAndUpdate(invoiceId, { stripePaymentIntentId: paymentIntentId });
     res.json({ success: true, message: 'Payment confirmed', ...result });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -213,7 +214,7 @@ exports.subscribeToPlan = async (req, res) => {
 
     res.status(400).json({ success: false, message: 'Invalid payment method' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -251,7 +252,7 @@ exports.confirmPlanSubscription = async (req, res) => {
       plan: { name: plan.name, features: plan.features, periodEnd }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -260,7 +261,7 @@ exports.getCreditRate = async (req, res) => {
     const rate = await billingService.getCreditRate();
     res.json({ success: true, rate });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -296,7 +297,7 @@ exports.verifyUpiPayment = async (req, res) => {
     });
     res.json({ success: true, message: 'Payment verified! Credits added.', ...result });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -310,6 +311,6 @@ exports.getAllInvoices = async (req, res) => {
     ]);
     res.json({ success: true, invoices, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

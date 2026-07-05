@@ -21,7 +21,8 @@ const verifyShopifyWebhook = (req) => {
   const hmacHeader = req.headers['x-shopify-hmac-sha256'];
   if (!hmacHeader) return false;
   const secret = process.env.SHOPIFY_WEBHOOK_SECRET || '';
-  const digest = crypto.createHmac('sha256', secret).update(JSON.stringify(req.body)).digest('base64');
+  const rawBody = req.rawBody || JSON.stringify(req.body);
+  const digest = crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
   return timingSafeCompare(digest, hmacHeader);
 };
 

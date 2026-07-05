@@ -20,7 +20,7 @@ router.post('/', auth, tenantMiddleware, uploadWithCompression('file'), (req, re
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 

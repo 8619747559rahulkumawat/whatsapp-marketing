@@ -17,9 +17,6 @@ router.delete('/api-keys/:id', auth, tenantMiddleware, integrationController.del
 
 const webhookAuth = (platform) => {
   return (req, res, next) => {
-    if (process.env.NODE_ENV === 'development' && process.env.SKIP_WEBHOOK_VERIFICATION === 'true') {
-      return next();
-    }
     const valid = platform === 'shopify'
       ? ecommerceService.verifyShopifyWebhook(req)
       : ecommerceService.verifyWooCommerceWebhook(req);
@@ -43,7 +40,7 @@ router.post('/shopify/abandoned-checkout', webhookAuth('shopify'), async (req, r
     const result = await ecommerceService.handleAbandonedCheckout(req.body, 'shopify', tenantId, req.app.get('io'));
     res.json(result);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -53,7 +50,7 @@ router.post('/shopify/order-created', webhookAuth('shopify'), async (req, res) =
     const result = await ecommerceService.handleOrderCreated(req.body, 'shopify', tenantId, req.app.get('io'));
     res.json(result);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -63,7 +60,7 @@ router.post('/shopify/order-updated', webhookAuth('shopify'), async (req, res) =
     const result = await ecommerceService.handleOrderUpdated(req.body, 'shopify', tenantId, req.app.get('io'));
     res.json(result);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -74,7 +71,7 @@ router.post('/woocommerce/abandoned-checkout', webhookAuth('woocommerce'), async
     const result = await ecommerceService.handleAbandonedCheckout(req.body, 'woocommerce', tenantId, req.app.get('io'));
     res.json(result);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -84,7 +81,7 @@ router.post('/woocommerce/order-created', webhookAuth('woocommerce'), async (req
     const result = await ecommerceService.handleOrderCreated(req.body, 'woocommerce', tenantId, req.app.get('io'));
     res.json(result);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -94,7 +91,7 @@ router.post('/woocommerce/order-updated', webhookAuth('woocommerce'), async (req
     const result = await ecommerceService.handleOrderUpdated(req.body, 'woocommerce', tenantId, req.app.get('io'));
     res.json(result);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 

@@ -31,7 +31,7 @@ const tenantMiddleware = async (req, res, next) => {
           resource: 'tenant',
           resourceId: tenantId,
           details: { targetTenant: tenant.name, path: req.originalUrl }
-        }).catch(() => {});
+        }).catch((err) => console.error('[Tenant] Audit log error:', err.message));
       } else if (req.user.tenantId) {
         const tenant = await Tenant.findById(req.user.tenantId);
         if (!tenant) {

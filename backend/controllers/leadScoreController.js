@@ -27,10 +27,10 @@ exports.getLeadScores = async (req, res) => {
     const scores = await LeadScore.find(filter)
       .populate('contactId', 'name phone email')
       .sort({ score: -1 })
-      .limit(parseInt(req.query.limit) || 50);
+      .limit(Math.min(parseInt(req.query.limit) || 50, 100));
     res.json({ success: true, scores });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -58,7 +58,7 @@ exports.recalculateScore = async (req, res) => {
     );
     res.json({ success: true, score: leadScore });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -123,7 +123,7 @@ exports.recalculateAll = async (req, res) => {
     if (bulkOps.length > 0) await LeadScore.bulkWrite(bulkOps);
     res.json({ success: true, message: `Recalculated scores for ${contacts.length} contacts` });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -135,6 +135,6 @@ exports.getScoreStats = async (req, res) => {
     ]);
     res.json({ success: true, stats });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

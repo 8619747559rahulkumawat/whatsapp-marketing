@@ -328,9 +328,10 @@ const sendBulkMessages = async (campaign, contacts, io) => {
 
       sentCount++;
       sentThisRun++;
-      campaign.sentCount = sentCount;
-      campaign.pendingCount = Math.max(0, audience.eligible.length - i - 1);
-      await campaign.save();
+      await Campaign.findByIdAndUpdate(campaign._id, {
+        $inc: { sentCount: 1 },
+        $set: { pendingCount: Math.max(0, audience.eligible.length - i - 1) }
+      });
 
       if (io) {
         io.to(`campaign_${campaign._id}`).emit('campaign:progress', {
@@ -345,9 +346,10 @@ const sendBulkMessages = async (campaign, contacts, io) => {
     } catch (err) {
       console.error(`[Campaign] Failed for ${contact.phone || contact}: ${err.message}`);
       failedCount++;
-      campaign.failedCount = failedCount;
-      campaign.pendingCount = Math.max(0, audience.eligible.length - i - 1);
-      await campaign.save();
+      await Campaign.findByIdAndUpdate(campaign._id, {
+        $inc: { failedCount: 1 },
+        $set: { pendingCount: Math.max(0, audience.eligible.length - i - 1) }
+      });
 
       await Message.create({
         userId: campaign.userId, tenantId: campaign.tenantId,

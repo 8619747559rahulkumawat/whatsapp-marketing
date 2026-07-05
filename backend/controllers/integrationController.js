@@ -8,7 +8,7 @@ exports.getWebhooks = async (req, res) => {
     const webhooks = await WebhookEndpoint.find({ tenantId: req.tenant._id, userId: req.user._id }).sort({ createdAt: -1 });
     res.json({ success: true, webhooks });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -28,7 +28,7 @@ exports.createWebhook = async (req, res) => {
     });
     res.status(201).json({ success: true, webhook });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -47,7 +47,7 @@ exports.updateWebhook = async (req, res) => {
     if (!webhook) return res.status(404).json({ success: false, message: 'Webhook not found' });
     res.json({ success: true, webhook });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -57,7 +57,7 @@ exports.deleteWebhook = async (req, res) => {
     if (!webhook) return res.status(404).json({ success: false, message: 'Webhook not found' });
     res.json({ success: true, message: 'Webhook deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -104,27 +104,29 @@ exports.triggerWebhookEvent = async (event, payload, tenantId) => {
 exports.getApiKeys = async (req, res) => {
   try {
     const keys = await ApiKey.find({ tenantId: req.tenant._id, userId: req.user._id }).sort({ createdAt: -1 });
-    res.json({ success: true, keys });
+    const masked = keys.map(k => ({ ...k.toObject(), key: `${k.key.substring(0, 8)}...` }));
+    res.json({ success: true, keys: masked });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.createApiKey = async (req, res) => {
   try {
     const { name, permissions, webhookUrl } = req.body;
-    const { generateApiKey } = require('../utils/helpers');
+    const { generateApiKey, hashApiKey } = require('../utils/helpers');
+    const rawKey = generateApiKey();
     const key = await ApiKey.create({
       tenantId: req.tenant._id,
       userId: req.user._id,
       name,
-      key: generateApiKey(),
+      key: hashApiKey(rawKey),
       permissions: permissions || ['send'],
       webhookUrl: webhookUrl || ''
     });
-    res.status(201).json({ success: true, key });
+    res.status(201).json({ success: true, key: { ...key.toObject(), key: rawKey } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -133,6 +135,6 @@ exports.deleteApiKey = async (req, res) => {
     await ApiKey.findOneAndDelete({ _id: req.params.id, tenantId: req.tenant._id });
     res.json({ success: true, message: 'API key deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

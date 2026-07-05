@@ -14,7 +14,7 @@ router.get('/logs', async (req, res) => {
     const logs = await SmsFallbackLog.find(filter).sort({ createdAt: -1 }).limit(50);
     res.json({ success: true, logs });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -32,10 +32,11 @@ router.get('/stats', async (req, res) => {
     ]);
     res.json({ success: true, stats: { total, sent, failed, totalCost: totalCost[0]?.total || 0 } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
+const testLogCleanup = new Set();
 router.post('/test', async (req, res) => {
   try {
     const { to, message } = req.body;
@@ -44,9 +45,16 @@ router.post('/test', async (req, res) => {
       { _id: 'test', to, content: message },
       req.tenant._id, req.user._id
     );
+    if (result.log && result.log._id) testLogCleanup.add(result.log._id.toString());
+    setTimeout(() => {
+      testLogCleanup.forEach(async (id) => {
+        try { await SmsFallbackLog.deleteOne({ _id: id }); } catch {}
+        testLogCleanup.delete(id);
+      });
+    }, 3600000);
     res.json({ success: result.success, result });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 

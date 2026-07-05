@@ -12,7 +12,7 @@ exports.getCampaigns = async (req, res) => {
     
     res.json({ success: true, campaigns });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -28,7 +28,7 @@ exports.getCampaign = async (req, res) => {
     
     res.json({ success: true, campaign });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -65,7 +65,7 @@ exports.createCampaign = async (req, res) => {
     });
     res.status(201).json({ success: true, campaign });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -86,7 +86,7 @@ exports.updateCampaign = async (req, res) => {
     }
     res.json({ success: true, campaign });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -98,7 +98,7 @@ exports.deleteCampaign = async (req, res) => {
     }
     res.json({ success: true, message: 'Campaign deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -112,7 +112,7 @@ exports.startCampaign = async (req, res) => {
     campaignService.processCampaign(req.params.id, req.app.get('io'));
     res.json({ success: true, message: 'Campaign started' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -124,7 +124,7 @@ exports.pauseCampaign = async (req, res) => {
     await campaignService.pauseCampaign(req.params.id);
     res.json({ success: true, message: 'Campaign paused' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -136,7 +136,7 @@ exports.resumeCampaign = async (req, res) => {
     await campaignService.resumeCampaign(req.params.id, req.app.get('io'));
     res.json({ success: true, message: 'Campaign resumed' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -148,7 +148,7 @@ exports.cancelCampaign = async (req, res) => {
     await campaignService.cancelCampaign(req.params.id);
     res.json({ success: true, message: 'Campaign cancelled' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -160,7 +160,7 @@ exports.getCampaignMessages = async (req, res) => {
       .limit(100);
     res.json({ success: true, messages });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -191,6 +191,6 @@ exports.getCampaignAnalytics = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

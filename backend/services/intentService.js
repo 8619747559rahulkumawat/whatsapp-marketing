@@ -6,6 +6,10 @@ const CACHE_TTL = 60000;
 const CACHE_MAX_SIZE = 100;
 
 const trimCache = () => {
+  const now = Date.now();
+  for (const [key, val] of intentCache) {
+    if (now - val.ts > CACHE_TTL * 2) intentCache.delete(key);
+  }
   if (intentCache.size <= CACHE_MAX_SIZE) return;
   const keys = [...intentCache.keys()].sort((a, b) => intentCache.get(a).ts - intentCache.get(b).ts);
   const toDelete = intentCache.size - CACHE_MAX_SIZE;
@@ -13,6 +17,8 @@ const trimCache = () => {
     intentCache.delete(keys[i]);
   }
 };
+
+setInterval(trimCache, CACHE_TTL);
 
 const getIntentFlows = async (tenantId) => {
   const cacheKey = `intent_flows_${tenantId}`;

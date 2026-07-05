@@ -75,13 +75,16 @@ exports.logComplianceEvent = async (req, res) => {
       compliance: complianceRecord 
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.getComplianceLogs = async (req, res) => {
   try {
-    const { type, startDate, endDate, page = 1, limit = 50 } = req.query;
+    const { type, startDate, endDate } = req.query;
+    let { page = 1, limit = 50 } = req.query;
+    limit = Math.min(parseInt(limit) || 50, 100);
+    page = parseInt(page) || 1;
     const filter = { 
       tenantId: req.tenant._id,
       userId: req.user._id 
@@ -114,7 +117,7 @@ exports.getComplianceLogs = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -149,7 +152,7 @@ exports.checkDND = async (req, res) => {
       dndRecord: isDND ? dndRecord : null
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -248,7 +251,7 @@ exports.processKeywordMessage = async (req, res) => {
       compliance: null
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -375,7 +378,7 @@ exports.gdprRequest = async (req, res) => {
         break;
     }
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -402,7 +405,7 @@ exports.getSubscribers = async (req, res) => {
 
     res.json({ success: true, subscribers });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -429,7 +432,7 @@ exports.getGDPRRequestStatus = async (req, res) => {
       compliance: complianceRecord
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 

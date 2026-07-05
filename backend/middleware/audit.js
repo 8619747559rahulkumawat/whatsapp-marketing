@@ -23,7 +23,7 @@ const auditMiddleware = (action, resource) => {
           });
         }
       } catch (err) {
-        console.error('Audit log error:', err.message);
+        console.error('[Audit] Failed to write audit log:', err.message, err.stack);
       }
       return originalJson(body);
     };

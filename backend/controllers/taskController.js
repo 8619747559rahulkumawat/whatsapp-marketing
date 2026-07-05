@@ -1,5 +1,6 @@
 const Task = require('../models/Task');
 const Activity = require('../models/Activity');
+const { pick } = require('../utils/response');
 
 exports.getTasks = async (req, res) => {
   try {
@@ -15,7 +16,7 @@ exports.getTasks = async (req, res) => {
       .sort({ dueDate: 1, priority: -1 });
     res.json({ success: true, tasks });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -27,14 +28,14 @@ exports.getTask = async (req, res) => {
     if (!task) return res.status(404).json({ success: false, message: 'Task not found' });
     res.json({ success: true, task });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.createTask = async (req, res) => {
   try {
     const task = await Task.create({
-      ...req.body,
+      ...pick(req.body, ['title', 'description', 'status', 'priority', 'dueDate', 'assignedTo', 'contactId', 'dealId', 'completedAt', 'notes']),
       tenantId: req.tenant._id,
       userId: req.user._id
     });
@@ -49,19 +50,19 @@ exports.createTask = async (req, res) => {
     });
     res.status(201).json({ success: true, task });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
 exports.updateTask = async (req, res) => {
   try {
-    const data = { ...req.body, updatedAt: new Date() };
+    const data = { ...pick(req.body, ['title', 'description', 'status', 'priority', 'dueDate', 'assignedTo', 'contactId', 'dealId', 'completedAt', 'notes']), updatedAt: new Date() };
     if (req.body.status === 'completed') data.completedAt = new Date();
     const task = await Task.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenant._id }, data, { new: true });
     if (!task) return res.status(404).json({ success: false, message: 'Task not found' });
     res.json({ success: true, task });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -71,7 +72,7 @@ exports.deleteTask = async (req, res) => {
     if (!task) return res.status(404).json({ success: false, message: 'Task not found' });
     res.json({ success: true, message: 'Task deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -91,6 +92,6 @@ exports.getTaskStats = async (req, res) => {
     });
     res.json({ success: true, stats, overdue, dueToday });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

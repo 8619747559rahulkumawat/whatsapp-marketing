@@ -5,7 +5,7 @@ exports.getTeamMembers = async (req, res) => {
     const users = await User.find({ tenantId: req.tenant._id }).select('-password').sort({ createdAt: -1 });
     res.json({ success: true, users });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -27,7 +27,7 @@ exports.updateUserRole = async (req, res) => {
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
     res.json({ success: true, user });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -42,6 +42,6 @@ exports.getPermissions = async (req, res) => {
     };
     res.json({ success: true, permissions: rolePermissions });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

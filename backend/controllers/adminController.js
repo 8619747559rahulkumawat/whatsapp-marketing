@@ -78,7 +78,7 @@ exports.getAdminDashboard = async (req, res) => {
       recentCampaigns: anonymizedRecentCampaigns
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -113,7 +113,7 @@ exports.getUsers = async (req, res) => {
       pagination: { page, limit, total, pages: Math.ceil(total / limit) }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -142,7 +142,7 @@ exports.updateMyCredits = async (req, res) => {
     });
     res.json({ success: true, credits: user.credits });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -179,7 +179,7 @@ exports.createUser = async (req, res) => {
     }
     res.status(201).json({ success: true, user: { ...user.toJSON(), password: undefined } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -206,7 +206,7 @@ exports.updateUser = async (req, res) => {
     }
     res.json({ success: true, user });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -219,7 +219,7 @@ exports.deleteUser = async (req, res) => {
     await Transaction.deleteMany({ userId: req.params.id });
     res.json({ success: true, message: 'User and all associated data deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -232,7 +232,7 @@ exports.getSettings = async (req, res) => {
     }
     res.json({ success: true, settings: settingsMap });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -246,7 +246,7 @@ exports.updateSetting = async (req, res) => {
     );
     res.json({ success: true, setting });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -268,7 +268,7 @@ exports.getAllTransactions = async (req, res) => {
       pagination: { page, limit, total, pages: Math.ceil(total / limit) }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -300,7 +300,7 @@ exports.updateUserPlan = async (req, res) => {
     await tenant.save();
     res.json({ success: true, message: `User plan upgraded to ${plan}`, user: { ...user.toJSON(), plan: tenant.plan } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -321,7 +321,7 @@ exports.getSubscriptions = async (req, res) => {
       pagination: { page, limit, total, pages: Math.ceil(total / limit) }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -348,6 +348,6 @@ exports.getSubscriptionStats = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

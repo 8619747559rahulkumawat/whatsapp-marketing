@@ -16,7 +16,7 @@ exports.getRules = async (req, res) => {
     ]);
     res.json({ success: true, rules, pagination: { page, limit, total: totalCount, pages: Math.ceil(totalCount / limit) } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -41,7 +41,7 @@ exports.createRule = async (req, res) => {
     const rule = await FollowUp.create(data);
     res.status(201).json({ success: true, rule });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -71,7 +71,7 @@ exports.updateRule = async (req, res) => {
     if (!rule) return res.status(404).json({ success: false, message: 'Rule not found' });
     res.json({ success: true, rule });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -80,7 +80,7 @@ exports.deleteRule = async (req, res) => {
     await FollowUp.findOneAndDelete({ _id: req.params.id, tenantId: req.tenant._id });
     res.json({ success: true, message: 'Rule deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -136,6 +136,6 @@ exports.runFollowUp = async (req, res) => {
 
     res.json({ success: true, sent, skipped });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

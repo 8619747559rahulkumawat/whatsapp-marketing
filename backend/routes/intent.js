@@ -17,7 +17,7 @@ router.get('/flows', async (req, res) => {
     }).select('name description trigger.nodes');
     res.json({ success: true, flows });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -28,7 +28,7 @@ router.post('/test', async (req, res) => {
     const matchedIntent = await intentService.matchIntent(message, req.tenant._id);
     res.json({ success: true, matched: !!matchedIntent, intent: matchedIntent });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -51,7 +51,7 @@ router.put('/flows/:id/intent-config', async (req, res) => {
     intentService.clearCache(req.tenant._id);
     res.json({ success: true, flow });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 

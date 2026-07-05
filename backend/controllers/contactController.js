@@ -65,7 +65,7 @@ exports.getContacts = async (req, res) => {
       });
     }
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -77,7 +77,7 @@ exports.getContact = async (req, res) => {
     }
     res.json({ success: true, contact });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -107,7 +107,7 @@ exports.createContact = async (req, res) => {
     }
     res.status(201).json({ success: true, contact });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -124,7 +124,7 @@ exports.updateContact = async (req, res) => {
     }
     res.json({ success: true, contact });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -138,7 +138,7 @@ exports.deleteContact = async (req, res) => {
     }
     res.json({ success: true, message: 'Contact deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -179,7 +179,7 @@ exports.importContacts = async (req, res) => {
     }
     res.json({ success: true, imported, skipped, total: results.length });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -212,7 +212,7 @@ exports.exportContacts = async (req, res) => {
   } catch (err) {
     console.error('[ExportContacts] CRM export error:', err.message);
     if (!res.headersSent) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
     }
   }
 };
@@ -235,7 +235,7 @@ exports.bulkDelete = async (req, res) => {
     await Contact.deleteMany({ _id: { $in: ids }, userId: req.user._id });
     res.json({ success: true, message: `${ids.length} contacts deleted` });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -245,7 +245,7 @@ exports.getGroups = async (req, res) => {
     const groups = await ContactGroup.find(filter).sort({ name: 1 });
     res.json({ success: true, groups });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -260,7 +260,7 @@ exports.createGroup = async (req, res) => {
     });
     res.status(201).json({ success: true, group });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -272,7 +272,7 @@ exports.updateGroup = async (req, res) => {
     }
     res.json({ success: true, group });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -284,7 +284,7 @@ exports.deleteGroup = async (req, res) => {
     }
     res.json({ success: true, message: 'Group deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -303,7 +303,7 @@ exports.getTagStats = async (req, res) => {
     const stats = Object.entries(tagMap).map(([tag, count]) => ({ tag, count }));
     res.json({ success: true, stats });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -319,7 +319,7 @@ exports.getContactVariables = async (req, res) => {
     }
     res.json({ success: true, variables: Array.from(variables) });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -339,7 +339,7 @@ exports.addContactsToGroup = async (req, res) => {
     await group.save();
     res.json({ success: true, message: `${addedCount} contacts added to group` });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -349,7 +349,7 @@ exports.getGroupScrapes = async (req, res) => {
     const scrapes = await GroupScrape.find(filter).sort({ createdAt: -1 });
     res.json({ success: true, scrapes });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -395,7 +395,7 @@ exports.startGroupScrape = async (req, res) => {
     });
     res.status(201).json({ success: true, scrape, message: `Group scraped successfully with ${participants.length} members.` });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -462,7 +462,7 @@ exports.scrapeAllGroups = async (req, res) => {
       message: `Scraped ${participants.length} unique members from ${groupEntries.length} groups.${errors.length ? ` Failed for: ${errors.join(', ')}` : ''}`
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -472,7 +472,7 @@ exports.getGroupScrapeMembers = async (req, res) => {
     if (!scrape) return res.status(404).json({ success: false, message: 'Scrape not found' });
     res.json({ success: true, members: scrape.participants || [] });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -533,7 +533,7 @@ exports.exportGroupScrape = async (req, res) => {
       format,
       stack: err.stack || err.message
     });
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -562,7 +562,7 @@ exports.importGroupScrape = async (req, res) => {
     await GroupScrape.findByIdAndUpdate(scrape._id, { $set: { imported: true, importedCount: imported } });
     res.json({ success: true, imported, total: scrape.participants?.length || 0 });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -571,7 +571,7 @@ exports.deleteGroupScrape = async (req, res) => {
     await GroupScrape.findOneAndDelete({ _id: req.params.id, tenantId: req.tenant?._id || req.user?.tenantId, userId: req.user._id });
     res.json({ success: true, message: 'Scrape deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -639,7 +639,7 @@ exports.scrapeGroupMessages = async (req, res) => {
     }
     res.json({ success: true, messages: parsed, total: parsed.length });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -649,7 +649,7 @@ exports.getScrapedMessages = async (req, res) => {
     if (!scrape) return res.status(404).json({ success: false, message: 'Scrape not found' });
     res.json({ success: true, messages: scrape.messages || [], total: scrape.totalMessages || 0 });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -677,6 +677,6 @@ exports.exportGroupMessages = async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename=group-messages-${scrape._id}.xlsx`);
     res.send(buf);
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

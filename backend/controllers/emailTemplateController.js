@@ -7,7 +7,7 @@ exports.getTemplates = async (req, res) => {
     const templates = await EmailTemplate.find(filter).sort({ updatedAt: -1 });
     res.json({ success: true, templates });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -17,7 +17,7 @@ exports.getTemplate = async (req, res) => {
     if (!template) return res.status(404).json({ success: false, message: 'Template not found' });
     res.json({ success: true, template });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -33,7 +33,7 @@ exports.createTemplate = async (req, res) => {
     const template = await EmailTemplate.create(data);
     res.status(201).json({ success: true, template });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -50,7 +50,7 @@ exports.updateTemplate = async (req, res) => {
     if (!template) return res.status(404).json({ success: false, message: 'Template not found' });
     res.json({ success: true, template });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -59,6 +59,6 @@ exports.deleteTemplate = async (req, res) => {
     await EmailTemplate.findOneAndDelete({ _id: req.params.id, tenantId: req.tenant._id });
     res.json({ success: true, message: 'Template deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

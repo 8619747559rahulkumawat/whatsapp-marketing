@@ -17,7 +17,7 @@ router.get('/', async (req, res) => {
       .sort({ scheduledAt: -1 });
     res.json({ success: true, scheduled });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -29,21 +29,26 @@ router.post('/', async (req, res) => {
     const sc = await schedulerService.scheduleCampaign(campaignId, scheduledAt, scheduleType || 'once', timezone || 'Asia/Kolkata', repeatConfig || {});
     res.status(201).json({ success: true, scheduled: sc });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
+const ALLOWED_SCHEDULED_FIELDS = ['scheduledAt', 'scheduleType', 'timezone', 'repeatConfig', 'status'];
 router.put('/:id', async (req, res) => {
   try {
+    const updates = {};
+    for (const key of ALLOWED_SCHEDULED_FIELDS) {
+      if (req.body[key] !== undefined) updates[key] = req.body[key];
+    }
     const sc = await ScheduledCampaign.findOneAndUpdate(
       { _id: req.params.id, tenantId: req.tenant._id },
-      { $set: req.body },
+      { $set: updates },
       { new: true }
     );
     if (!sc) return res.status(404).json({ success: false, message: 'Scheduled campaign not found' });
     res.json({ success: true, scheduled: sc });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -61,7 +66,7 @@ router.delete('/:id', async (req, res) => {
     }
     res.json({ success: true, message: 'Scheduled campaign deleted' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 
@@ -83,7 +88,7 @@ router.post('/:id/cancel', async (req, res) => {
     }
     res.json({ success: true, scheduled: sc });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 });
 

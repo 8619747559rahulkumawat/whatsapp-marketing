@@ -276,6 +276,89 @@ const cleanupSession = async (sessionId) => {
   sessions.delete(sessionId);
 };
 
+const useMongoDBAuthState = async (sessionId) => {
+  const SessionAuth = require('../models/SessionAuth');
+  let authDoc = await SessionAuth.findOne({ sessionId });
+  let keysCache = new Map();
+
+  if (authDoc?.keys) {
+    for (const [key, value] of authDoc.keys) {
+      keysCache.set(key, value);
+    }
+  }
+
+  const state = {
+    creds: authDoc?.creds || null,
+    keys: {
+      get: async (type, ids) => {
+        const result = {};
+        if (ids && Array.isArray(ids)) {
+          for (const id of ids) {
+            const cacheKey = `${type}_${id}`;
+            const val = keysCache.get(cacheKey);
+            if (val) result[id] = val;
+          }
+        }
+        return result;
+      },
+      set: async (data) => {
+        for (const type of Object.keys(data)) {
+          for (const id of Object.keys(data[type])) {
+            const cacheKey = `${type}_${id}`;
+            keysCache.set(cacheKey, data[type][id]);
+          }
+        }
+      },
+      delete: async (ids) => {
+        if (ids && Array.isArray(ids)) {
+          for (const { id, type } of ids) {
+            keysCache.delete(`${type}_${id}`);
+          }
+        }
+      }
+    }
+  };
+
+  const sessionDir = getSessionDir(sessionId);
+  const credsPath = path.join(sessionDir, 'creds.json');
+
+  const saveToMongo = async () => {
+    const keysObj = {};
+    for (const [key, value] of keysCache) {
+      keysObj[key] = value;
+    }
+    try {
+      await SessionAuth.updateOne(
+        { sessionId },
+        {
+          $set: {
+            creds: state.creds,
+            keys: keysObj,
+            updatedAt: new Date()
+          }
+        },
+        { upsert: true }
+      );
+    } catch (err) {
+      console.error(`[Baileys] SessionAuth save error for ${sessionId}:`, err.message);
+    }
+  };
+
+  const saveCreds = async () => {
+    if (state.creds) {
+      try {
+        fs.mkdirSync(sessionDir, { recursive: true });
+        fs.writeFileSync(credsPath, JSON.stringify(state.creds, null, 2));
+      } catch (err) {
+        console.error(`[Baileys] Session creds file save error for ${sessionId}:`, err.message);
+      }
+    }
+    await saveToMongo();
+  };
+
+  return { state, saveCreds };
+};
+
 const connectSession = async (sessionId, io) => {
   // Check for stale connection attempts
   if (connectingSessions.has(sessionId)) {
@@ -295,8 +378,7 @@ const connectSession = async (sessionId, io) => {
 
     await cleanupSession(sessionId);
 
-    const sessionDir = getSessionDir(sessionId);
-    const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
+    const { state, saveCreds } = await useMongoDBAuthState(sessionId);
 
     console.log(`[Baileys] Connecting session ${sessionId}...`);
     const version = await getBaileysVersion();
@@ -1409,15 +1491,18 @@ const restoreSessions = async (io) => {
     const activeSessions = await Session.find({ isActive: true });
     console.log(`Found ${activeSessions.length} sessions to restore`);
 
+    const SessionAuth = require('../models/SessionAuth');
     let restored = 0;
     for (const session of activeSessions) {
       const sessionDir = getSessionDir(session.sessionId);
       const credsPath = path.join(sessionDir, 'creds.json');
-      if (fs.existsSync(credsPath)) {
+      const hasFileCreds = fs.existsSync(credsPath);
+      const hasMongoCreds = await SessionAuth.exists({ sessionId: session.sessionId, creds: { $ne: null } });
+      if (hasFileCreds || hasMongoCreds) {
         connectSession(session.sessionId, io).catch(err => console.error(`[Restore] Session ${session.sessionId}:`, err.message));
         restored++;
       } else {
-        console.log(`[Baileys] Session ${session.sessionId} has no creds.json - requires QR re-scan`);
+        console.log(`[Baileys] Session ${session.sessionId} has no saved credentials - requires QR re-scan`);
         await Session.findOneAndUpdate({ sessionId: session.sessionId }, { status: 'disconnected' });
       }
     }
@@ -1427,8 +1512,7 @@ const restoreSessions = async (io) => {
     await new Promise(r => setTimeout(r, 5000));
 
     for (const session of activeSessions) {
-      const sessionDir = getSessionDir(session.sessionId);
-      if (!fs.existsSync(path.join(sessionDir, 'creds.json'))) continue;
+      if (!sessions.has(session.sessionId)) continue;
       for (let i = 0; i < 30; i++) {
         const sock = sessions.get(session.sessionId);
         if (isSocketTrulyReady(sock)) break;
@@ -1659,7 +1743,7 @@ const createPairingSession = async (sessionId, phoneNumber, io) => {
       try { fs.unlinkSync(credsFile); } catch (err) { console.error("WhatsApp Error:", err); }
     }
     if (!fs.existsSync(sessionDir)) fs.mkdirSync(sessionDir, { recursive: true });
-    const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
+    const { state, saveCreds } = await useMongoDBAuthState(sessionId);
     const version = await getBaileysVersion();
 
     const sock = makeWASocket({

@@ -22,7 +22,7 @@ exports.getTickets = async (req, res) => {
     ]);
     res.json({ success: true, tickets, pagination: { page, limit, total: totalCount, pages: Math.ceil(totalCount / limit) } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -39,7 +39,7 @@ exports.createTicket = async (req, res) => {
     });
     res.status(201).json({ success: true, ticket });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -59,7 +59,7 @@ exports.updateTicketStatus = async (req, res) => {
     if (!ticket) return res.status(404).json({ success: false, message: 'Ticket not found' });
     res.json({ success: true, ticket });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -80,7 +80,7 @@ exports.assignTicket = async (req, res) => {
     if (!ticket) return res.status(404).json({ success: false, message: 'Ticket not found' });
     res.json({ success: true, ticket });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -98,7 +98,7 @@ exports.addTicketNote = async (req, res) => {
     if (!ticket) return res.status(404).json({ success: false, message: 'Ticket not found' });
     res.json({ success: true, ticket });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -154,7 +154,7 @@ exports.getAgentPerformance = async (req, res) => {
 
     res.json({ success: true, performance: Object.values(agentMap) });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
 
@@ -170,6 +170,6 @@ exports.getInboxAnalytics = async (req, res) => {
     ]);
     res.json({ success: true, analytics: { open, pending, resolved, total, chats } });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };

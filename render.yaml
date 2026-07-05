@@ -47,3 +47,9 @@ services:
         value: "5"
       - key: SMS_BATCH_DELAY_MS
         value: "6000"
+      - key: RESTORE_WHATSAPP_SESSIONS
+        value: "true"
+      - key: SESSIONS_DIR
+        value: /tmp/sessions
+      - key: EMAIL_ENCRYPTION_KEY
+        sync: false

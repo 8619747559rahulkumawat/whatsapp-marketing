@@ -6,7 +6,11 @@ const knowledgeBaseSchema = new mongoose.Schema({
   name: { type: String, required: true },
   type: { type: String, enum: ['pdf', 'txt', 'doc', 'website', 'manual'], required: true },
   content: { type: String, default: '' },
-  chunks: [{ text: String, embedding: [Number], metadata: mongoose.Schema.Types.Mixed }],
+  chunks: [{
+    text: { type: String, maxlength: 10000 },
+    embedding: { type: [Number], validate: { validator: (v) => !v || v.length <= 1536, message: 'Embedding exceeds max dimensions' } },
+    metadata: mongoose.Schema.Types.Mixed
+  }],
   filePath: { type: String, default: '' },
   fileSize: { type: Number, default: 0 },
   chunkCount: { type: Number, default: 0 },

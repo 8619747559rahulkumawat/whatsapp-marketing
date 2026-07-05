@@ -1,8 +1,6 @@
 const errorHandler = (err, req, res, next) => {
-  if (process.env.NODE_ENV !== 'production') {
-    console.error('Error:', err.message);
-    console.error('Stack:', err.stack);
-  }
+  const isProduction = process.env.NODE_ENV === 'production';
+  console.error('[Error]', err.message, isProduction ? '' : err.stack);
 
   if (err.name === 'ValidationError') {
     const messages = Object.values(err.errors).map(e => e.message);
@@ -26,11 +24,11 @@ const errorHandler = (err, req, res, next) => {
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res.status(413).json({ success: false, message: 'File too large' });
     }
-    return res.status(400).json({ success: false, message: `Upload error: ${err.message}` });
+    return res.status(400).json({ success: false, message: 'Upload error' });
   }
 
   const statusCode = err.status || 500;
-  const message = statusCode === 500 && process.env.NODE_ENV === 'production'
+  const message = statusCode === 500 && isProduction
     ? 'Internal server error'
     : err.message || 'Internal server error';
 
