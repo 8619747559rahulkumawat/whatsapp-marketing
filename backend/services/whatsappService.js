@@ -183,9 +183,8 @@ const getBaileysVersion = async () => {
   } catch (err) {
     console.error('[Baileys] fetchLatestWaWebVersion failed:', err.message);
   }
-  const defaultVer = [2, 3000, 1035194821];
-  console.warn(`[Baileys] Using fallback version:`, defaultVer);
-  return defaultVer;
+  console.warn(`[Baileys] Could not fetch latest version, letting Baileys use internal default`);
+  return undefined;
 };
 
 const getSessionDir = (sessionId) => {
@@ -395,7 +394,7 @@ const connectSession = async (sessionId, io) => {
     sessions.set(sessionId, sock);
     sessionsContactMap.set(sessionId, new Map());
     messageStore.set(sessionId, new Map());
-    console.log(`[Baileys] Socket created for ${sessionId} (version: ${version.join('.')})`);
+    console.log(`[Baileys] Socket created for ${sessionId} (version: ${version ? version.join('.') : 'default'})`);
 
     // Register connection.update handler IMMEDIATELY after makeWASocket, before any await
     // This prevents missing QR events that fire during async operations
