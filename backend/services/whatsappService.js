@@ -375,13 +375,14 @@ const connectSession = async (sessionId, io) => {
 
     const sock = makeWASocket({
       auth: state,
-      browser: Browsers.ubuntu('Chrome'),
+      browser: Browsers.windows('Chrome'),
       logger: pino({ level: 'warn' }),
       printQRInTerminal: false,
       markOnlineOnConnect: false,
       syncFullHistory: false,
       shouldSyncHistoryMessage: () => false,
       generateHighQualityLinkPreview: false,
+      mobile: false,
       version,
       keepAliveIntervalMs: 10000,
       connectTimeoutMs: 120000,
@@ -1764,7 +1765,7 @@ const createPairingSession = async (sessionId, phoneNumber, io) => {
 
     const sock = makeWASocket({
       auth: state,
-      browser: Browsers.ubuntu('Chrome'),
+      browser: Browsers.windows('Chrome'),
       logger: pino({ level: 'warn' }),
       printQRInTerminal: false,
       markOnlineOnConnect: false,
