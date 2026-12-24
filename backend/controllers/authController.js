@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const { generateApiKey } = require('../utils/helpers');
 const { sendEmail } = require('../services/emailService');
+const emailOtpService = require('../services/emailOtpService');
 
 const loginAttempts = new Map();
 
@@ -111,11 +112,88 @@ exports.login = async (req, res) => {
   }
 };
 
+const otpErrorResponse = (res, err) => {
+  const status = err.statusCode || 500;
+  return res.status(status).json({
+    success: false,
+    ...(err.code ? { code: err.code } : {}),
+    message: status < 500 ? err.message : (process.env.NODE_ENV === 'production' ? 'Internal server error' : err.message)
+  });
+};
+
+/**
+ * Step 1 of signup: email a 6-digit verification code to a real address.
+ * When SMTP is not configured yet the frontend falls back to direct
+ * registration (code OTP_NOT_CONFIGURED) so signups are never blocked by
+ * a missing mail setup — OTP enforcement turns on automatically once the
+ * admin adds SMTP env vars on the server.
+ */
+exports.sendOtp = async (req, res) => {
+  try {
+    const email = emailOtpService.normalizeEmail(req.body?.email);
+    if (!emailOtpService.isValidEmail(email)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
+    }
+    if (emailOtpService.isDisposableEmail(email)) {
+      return res.status(400).json({ success: false, message: 'Temporary/disposable emails are not allowed. Please use a real email address.' });
+    }
+    if (!emailOtpService.isSmtpConfigured()) {
+      return res.status(503).json({ success: false, code: 'OTP_NOT_CONFIGURED', message: 'Email verification is not set up yet. You can register directly.' });
+    }
+    const exists = await User.findOne({ email });
+    if (exists) {
+      return res.status(400).json({ success: false, message: 'Email already registered. Please login.' });
+    }
+    const result = await emailOtpService.requestOtp(email, 'register');
+    return res.json({ success: true, message: 'Verification code sent to your email', ...result });
+  } catch (err) {
+    return otpErrorResponse(res, err);
+  }
+};
+
+/** Step 2a: check the code without consuming it (register consumes it). */
+exports.verifyOtp = async (req, res) => {
+  try {
+    const email = emailOtpService.normalizeEmail(req.body?.email);
+    if (!emailOtpService.isValidEmail(email)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
+    }
+    const result = await emailOtpService.verifyOtp(email, req.body?.otp, 'register', { consume: false });
+    if (!result.ok) {
+      return res.status(400).json({ success: false, message: result.error });
+    }
+    return res.json({ success: true, message: 'Email verified' });
+  } catch (err) {
+    return otpErrorResponse(res, err);
+  }
+};
+
 exports.register = async (req, res) => {
   try {
-    const { name, email, phone, businessName, password } = req.body;
+    const { name, phone, businessName, password, otp, verificationCode } = req.body;
+    const email = emailOtpService.normalizeEmail(req.body.email);
     if (!name || !email) {
       return res.status(400).json({ success: false, message: 'Name and email required' });
+    }
+    if (!emailOtpService.isValidEmail(email)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
+    }
+    if (emailOtpService.isDisposableEmail(email)) {
+      return res.status(400).json({ success: false, message: 'Temporary/disposable emails are not allowed. Please use a real email address.' });
+    }
+    // Real-email enforcement: when SMTP is configured, a verified code is
+    // mandatory (fake addresses never receive it). Without SMTP the signup
+    // still works (format + disposable checks above) so registrations are
+    // never blocked by a missing mail setup.
+    if (emailOtpService.isSmtpConfigured()) {
+      const otpCode = String(otp || verificationCode || '').trim();
+      if (!otpCode) {
+        return res.status(400).json({ success: false, message: 'Email verification code is required. Please enter the code sent to your email.' });
+      }
+      const otpResult = await emailOtpService.verifyOtp(email, otpCode, 'register', { consume: true });
+      if (!otpResult.ok) {
+        return res.status(400).json({ success: false, message: otpResult.error });
+      }
     }
     if (password) {
       const strengthError = validatePasswordStrength(password);
@@ -123,7 +201,7 @@ exports.register = async (req, res) => {
         return res.status(400).json({ success: false, message: strengthError });
       }
     }
-    const exists = await User.findOne({ email: email.toLowerCase() });
+    const exists = await User.findOne({ email });
     if (exists) {
       return res.status(400).json({ success: false, message: 'Email already registered' });
     }
@@ -145,9 +223,10 @@ exports.register = async (req, res) => {
       }
     });
     const userPassword = password || generatePassword();
+    const autoGenerated = !password;
     const user = await User.create({
       name,
-      email: email.toLowerCase(),
+      email,
       phone: phone || '',
       businessName: businessName || '',
       password: userPassword,
