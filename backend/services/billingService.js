@@ -30,6 +30,13 @@ const getStripeInstance = () => {
   return stripeInstance;
 };
 
+// Public key id is safe to send to the browser (Razorpay Checkout needs it
+// to open the payment popup); the secret must never leave the server.
+const isRazorpayConfigured = () => !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+const getRazorpayKeyId = () => process.env.RAZORPAY_KEY_ID || '';
+exports.isRazorpayConfigured = isRazorpayConfigured;
+exports.getRazorpayKeyId = getRazorpayKeyId;
+
 exports.createRazorpayOrder = async (amount, currency = 'INR', receipt) => {
   const razorpay = getRazorpayInstance();
   if (!razorpay) throw new Error('Razorpay not configured');
@@ -43,6 +50,7 @@ exports.createRazorpayOrder = async (amount, currency = 'INR', receipt) => {
 };
 
 exports.verifyRazorpayPayment = (orderId, paymentId, signature) => {
+  if (!orderId || !paymentId || !signature) return false;
   const razorpay = getRazorpayInstance();
   if (!razorpay) throw new Error('Razorpay not configured');
   const crypto = require('crypto');
