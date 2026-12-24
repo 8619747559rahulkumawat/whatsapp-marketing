@@ -1,33 +1,6 @@
 const Activity = require('../models/Activity');
 const Setting = require('../models/Setting');
-const crypto = require('crypto');
-
-if (!process.env.EMAIL_ENCRYPTION_KEY) {
-  console.warn('[EMAIL] WARNING: EMAIL_ENCRYPTION_KEY not set in .env! Stored email credentials will be lost on restart. Set a fixed 32-char hex key.');
-}
-const ENCRYPTION_KEY = process.env.EMAIL_ENCRYPTION_KEY || crypto.randomBytes(32).toString('hex');
-
-const encrypt = (text) => {
-  if (!text) return text;
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv('aes-256-cbc', Buffer.from(ENCRYPTION_KEY.padEnd(32).slice(0, 32)), iv);
-  let encrypted = cipher.update(text, 'utf8', 'hex');
-  encrypted += cipher.final('hex');
-  return iv.toString('hex') + ':' + encrypted;
-};
-
-const decrypt = (text) => {
-  if (!text || !text.includes(':')) return text;
-  try {
-    const parts = text.split(':');
-    const iv = Buffer.from(parts.shift(), 'hex');
-    const encryptedText = parts.join(':');
-    const decipher = crypto.createDecipheriv('aes-256-cbc', Buffer.from(ENCRYPTION_KEY.padEnd(32).slice(0, 32)), iv);
-    let decrypted = decipher.update(encryptedText, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
-    return decrypted;
-  } catch { return text; }
-};
+const { encrypt, decrypt } = require('../utils/encryptionKey');
 
 exports.sendEmail = async (req, res) => {
   try {

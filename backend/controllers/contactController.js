@@ -266,7 +266,14 @@ exports.createGroup = async (req, res) => {
 
 exports.updateGroup = async (req, res) => {
   try {
-    const group = await ContactGroup.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    // Whitelist updatable fields + scope to the caller's tenant
+    // (previously any body field / any tenant's group could be modified).
+    const updates = {};
+    if (typeof req.body.name === 'string') updates.name = req.body.name;
+    if (typeof req.body.description === 'string') updates.description = req.body.description;
+    const filter = { _id: req.params.id };
+    if (req.user.role !== 'super_admin' && req.tenant?._id) filter.tenantId = req.tenant._id;
+    const group = await ContactGroup.findOneAndUpdate(filter, updates, { new: true });
     if (!group) {
       return res.status(404).json({ success: false, message: 'Group not found' });
     }

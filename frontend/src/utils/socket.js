@@ -6,10 +6,9 @@ let reconnectCallbacks = [];
 export const connectSocket = () => {
   if (SOCKET) return SOCKET;
 
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-
   SOCKET = io({
-    auth: { token },
+    // Auth via the httpOnly cookie (withCredentials). No token in JS.
+    withCredentials: true,
     autoConnect: true,
     transports: ['websocket', 'polling'],
     reconnection: true,

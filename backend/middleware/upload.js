@@ -3,13 +3,34 @@ const path = require('path');
 const crypto = require('crypto');
 const { compressImage } = require('../utils/imageCompressor');
 
+// Extension is derived from the validated MIME type, never from the
+// user-supplied filename, so a file cannot be saved as .html/.svg/.js.
+const MIME_TO_EXT = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'video/mp4': '.mp4',
+  'video/mpeg': '.mpeg',
+  'video/quicktime': '.mov',
+  'application/pdf': '.pdf',
+  'application/msword': '.doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'text/plain': '.txt',
+  'text/csv': '.csv',
+  'audio/mpeg': '.mp3',
+  'audio/wav': '.wav',
+  'audio/ogg': '.ogg',
+  'audio/mp4': '.m4a'
+};
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     const uploadDir = path.resolve(__dirname, '..', process.env.UPLOAD_DIR || 'uploads');
     cb(null, uploadDir);
   },
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
+    const ext = MIME_TO_EXT[file.mimetype] || '.bin';
     cb(null, `${crypto.randomUUID()}${ext}`);
   }
 });

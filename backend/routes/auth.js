@@ -11,6 +11,7 @@ router.post('/register', authLimiter, authController.register);
 
 // Protected routes
 router.use(auth);
+router.post('/logout', authController.logout);
 router.use('/me', tenantMiddleware);
 router.use('/profile', tenantMiddleware);
 router.use('/change-password', tenantMiddleware);

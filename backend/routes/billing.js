@@ -27,5 +27,8 @@ router.post('/subscribe', billingController.subscribeToPlan);
 router.post('/subscribe/confirm', billingController.confirmPlanSubscription);
 
 router.post('/upi/verify', billingController.verifyUpiPayment);
+router.get('/upi/pending', checkPermission('manage_billing'), billingController.getPendingUpiPayments);
+router.post('/upi/:id/approve', checkPermission('manage_billing'), billingController.approveUpiPayment);
+router.post('/upi/:id/reject', checkPermission('manage_billing'), billingController.rejectUpiPayment);
 
 module.exports = router;

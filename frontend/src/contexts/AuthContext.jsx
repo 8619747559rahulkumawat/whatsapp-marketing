@@ -4,14 +4,17 @@ import API from '../utils/api';
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
+  // Only the non-sensitive profile is cached for instant UI render.
+  // The JWT lives in an httpOnly cookie (set by the backend) and is
+  // never exposed to JavaScript / localStorage.
   const cachedUser = (() => {
     try { return JSON.parse(localStorage.getItem('user')); } catch { return null; }
   })();
-  const cachedToken = localStorage.getItem('token');
 
   const [user, setUser] = useState(cachedUser);
-  const [token, setToken] = useState(cachedToken);
-  const [loading, setLoading] = useState(!cachedUser && !cachedToken);
+  // In-memory session flag (not a secret): true once /auth/me succeeds.
+  const [token, setToken] = useState(null);
+  const [loading, setLoading] = useState(true);
   const validated = useRef(false);
 
   const loadUser = async () => {
@@ -19,11 +22,11 @@ export const AuthProvider = ({ children }) => {
       const { data } = await API.get('/auth/me');
       if (data.success) {
         setUser(data.user);
+        setToken('session');
         localStorage.setItem('user', JSON.stringify(data.user));
       }
     } catch {
       if (validated.current) return;
-      localStorage.removeItem('token');
       localStorage.removeItem('user');
       setToken(null);
       setUser(null);
@@ -34,19 +37,14 @@ export const AuthProvider = ({ children }) => {
   };
 
   useEffect(() => {
-    if (token) {
-      loadUser();
-    } else {
-      setLoading(false);
-    }
-  }, [token]);
+    loadUser();
+  }, []);
 
   const login = async (email, password) => {
     const { data } = await API.post('/auth/login', { email, password });
     if (data.success) {
-      localStorage.setItem('token', data.token);
       localStorage.setItem('user', JSON.stringify(data.user));
-      setToken(data.token);
+      setToken('session');
       setUser(data.user);
     }
     return data;
@@ -55,16 +53,15 @@ export const AuthProvider = ({ children }) => {
   const register = async (name, email, phone, businessName, password) => {
     const { data } = await API.post('/auth/register', { name, email, phone, businessName, password });
     if (data.success) {
-      localStorage.setItem('token', data.token);
       localStorage.setItem('user', JSON.stringify(data.user));
-      setToken(data.token);
+      setToken('session');
       setUser(data.user);
     }
     return data;
   };
 
-  const logout = () => {
-    localStorage.removeItem('token');
+  const logout = async () => {
+    try { await API.post('/auth/logout'); } catch { /* cookie cleared server-side */ }
     localStorage.removeItem('user');
     setToken(null);
     setUser(null);

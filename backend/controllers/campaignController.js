@@ -109,6 +109,13 @@ exports.startCampaign = async (req, res) => {
     if (!campaign) {
       return res.status(404).json({ success: false, message: 'Campaign not found' });
     }
+    // Fail fast with a clear message when the user cannot afford even one
+    // message; per-message charging happens inside the campaign runner.
+    const { checkBalance } = require('../utils/credits');
+    const balance = await checkBalance(req.user._id, 1);
+    if (!balance.ok) {
+      return res.status(402).json({ success: false, message: 'Insufficient credits. Please top up to start this campaign.', code: 'INSUFFICIENT_CREDITS', balance: balance.balance });
+    }
     campaignService.processCampaign(req.params.id, req.app.get('io'));
     res.json({ success: true, message: 'Campaign started' });
   } catch (err) {

@@ -64,6 +64,20 @@ exports.createStripePaymentIntent = async (amount, currency = 'usd') => {
   });
 };
 
+/**
+ * Verify a Stripe PaymentIntent server-side (never trust the client).
+ * Returns true only when the intent exists, succeeded, and the amount matches.
+ */
+exports.verifyStripePayment = async (paymentIntentId, expectedAmount) => {
+  const stripe = getStripeInstance();
+  if (!stripe) throw new Error('Stripe not configured');
+  const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+  if (!intent) return false;
+  if (intent.status !== 'succeeded') return false;
+  if (expectedAmount != null && intent.amount !== Math.round(expectedAmount * 100)) return false;
+  return true;
+};
+
 exports.generateInvoiceNumber = async () => {
   const year = new Date().getFullYear();
   const db = mongoose.connection.db;
@@ -93,6 +107,13 @@ exports.createInvoice = async ({ tenantId, userId, amount, currency, items, bill
 };
 
 exports.processCreditPurchase = async ({ userId, amount, credits, paymentMethod, paymentId, invoiceId }) => {
+  // Idempotency: never credit the same invoice twice (replay protection).
+  if (invoiceId) {
+    const existing = await Invoice.findById(invoiceId).select('status');
+    if (existing && existing.status === 'paid') {
+      throw new Error('Invoice already paid. Credits were already added.');
+    }
+  }
   const session = await mongoose.startSession();
   session.startTransaction();
   try {

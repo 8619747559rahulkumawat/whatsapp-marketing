@@ -1,4 +1,16 @@
 require('dotenv').config({ path: __dirname + '/.env' });
+
+// Fail fast on missing critical env vars (previously this check ran only
+// after a successful DB connection, so a bad deploy looped forever).
+if (process.env.NODE_ENV === 'production') {
+  const missing = ['JWT_SECRET', 'MONGODB_URI'].filter((v) => !process.env[v] || !String(process.env[v]).trim());
+  if (missing.length > 0) {
+    console.error(`[Startup] FATAL: Missing required environment variables: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+} else if (!process.env.JWT_SECRET) {
+  console.warn('[Startup] WARNING: JWT_SECRET is not set — login tokens will fail. Set it in backend/.env');
+}
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -12,7 +24,9 @@ const https = require('https');
 const WebSocket = require('ws');
 
 const jwt = require('jsonwebtoken');
+const cookieParser = require('cookie-parser');
 const { auth, adminOnly } = require('./middleware/auth');
+const { sanitize } = require('./middleware/sanitize');
 const errorHandler = require('./middleware/errorHandler');
 const schedulerService = require('./services/schedulerService');
 const { seedAll } = require('./utils/seeder');
@@ -21,6 +35,14 @@ const { startCleanupSchedule } = require('./services/cleanupScheduleService');
 const aiService = require('./services/aiService');
 const Session = require('./models/Session');
 const { setIoInstance } = require('./socket');
+
+// Debug routes are disabled by default; enable only with ENABLE_DEBUG_ROUTES=true.
+const debugOnly = (req, res, next) => {
+  if (process.env.ENABLE_DEBUG_ROUTES !== 'true') {
+    return res.status(404).json({ success: false, message: 'Not found' });
+  }
+  next();
+};
 
 process.on('unhandledRejection', (err) => {
   console.error('Unhandled Rejection:', err.message);
@@ -79,17 +101,40 @@ const limiter = rateLimit({
 });
 
 app.use(require('compression')());
+// CSP is enforced in production only (Vite dev needs inline scripts/HMR).
+const isProd = process.env.NODE_ENV === 'production';
 app.use(require('helmet')({
   crossOriginResourcePolicy: false,
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: isProd ? {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      connectSrc: ["'self'", 'ws:', 'wss:'],
+      fontSrc: ["'self'", 'data:'],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"]
+    }
+  } : false,
 }));
+// Explicit origin allowlist in every environment (never reflect any origin).
 app.use(cors({
-  origin: process.env.NODE_ENV === 'production' ? corsOrigin : true,
+  origin: corsOrigin,
   credentials: true
 }));
-app.use(express.json({ limit: '10mb' }));
+app.use(cookieParser());
+// Capture the raw body so webhook HMACs (Shopify etc.) verify against the
+// exact bytes sent, not a re-serialized JSON object.
+app.use(express.json({ limit: '10mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use(sanitize);
+app.use('/uploads', express.static(path.join(__dirname, 'uploads'), {
+  setHeaders: (res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  }
+}));
 
 const uploadDir = path.join(__dirname, process.env.UPLOAD_DIR || 'uploads');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
@@ -124,7 +169,7 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get('/api/debug/connectivity', auth, adminOnly, async (req, res) => {
+app.get('/api/debug/connectivity', debugOnly, auth, adminOnly, async (req, res) => {
   const results = [];
   const check = (name) => new Promise((resolve) => {
     const start = Date.now();
@@ -375,9 +420,26 @@ process.on('SIGINT', () => {
 io.on('connection', (socket) => {
   console.log(`Socket connected: ${socket.id}`);
 
+  // Token may come from handshake auth (API clients) or the httpOnly cookie (web).
+  const getSocketToken = () => {
+    if (socket.handshake?.auth?.token) return socket.handshake.auth.token;
+    const cookieHeader = socket.handshake?.headers?.cookie || '';
+    const match = cookieHeader.match(/(?:^|;\s*)token=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  };
+  const getSocketUser = () => {
+    const token = getSocketToken();
+    if (!token) return null;
+    try {
+      return jwt.verify(token, process.env.JWT_SECRET);
+    } catch {
+      return null;
+    }
+  };
+
   socket.on('join:session', async (sessionId) => {
     if (!sessionId || typeof sessionId !== 'string') return;
-    const token = socket.handshake?.auth?.token;
+    const token = getSocketToken();
     if (!token) return;
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
