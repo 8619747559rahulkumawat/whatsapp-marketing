@@ -114,11 +114,14 @@ app.use(require('helmet')({
   contentSecurityPolicy: isProd ? {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'"],
+      // Razorpay Checkout (checkout.js + its iframe/API calls) must be
+      // allowed or the payment popup is blocked in production.
+      scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
       styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", 'data:', 'blob:'],
-      connectSrc: ["'self'", 'ws:', 'wss:'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://checkout.razorpay.com'],
+      connectSrc: ["'self'", 'ws:', 'wss:', 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
       fontSrc: ["'self'", 'data:'],
+      frameSrc: ["'self'", 'https://checkout.razorpay.com', 'https://api.razorpay.com'],
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"]
     }

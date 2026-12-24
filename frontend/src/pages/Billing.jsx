@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import API from '../utils/api';
+import { loadRazorpayCheckout } from '../utils/razorpay';
 import { HiOutlineCreditCard, HiOutlineCash, HiOutlineDocumentText, HiOutlineCheck, HiOutlineQrcode, HiOutlineDownload } from 'react-icons/hi';
 import { FaPhone } from 'react-icons/fa';
 import { jsPDF } from 'jspdf';
@@ -153,32 +154,38 @@ export default function Billing() {
 
   const handleRazorpayPurchase = async () => {
     if (!purchaseAmount || processing) return;
-    if (typeof window.Razorpay === 'undefined') {
-      alert('Razorpay SDK not loaded. Please refresh the page or try again.');
-      return;
-    }
     setProcessing(true);
     try {
+      const checkoutLoaded = await loadRazorpayCheckout();
+      if (!checkoutLoaded) throw new Error('Payment window could not be loaded. Please check your internet connection and try again.');
       const { data } = await API.post('/billing/razorpay/create-order', { amount: parseFloat(purchaseAmount) });
       if (!data.success) throw new Error(data.message);
+      const razorpayKey = data.key_id || data.order?.key_id || '';
+      if (!razorpayKey || !data.order?.id) throw new Error('Online payment is not configured yet. Please use the UPI payment option below.');
       const options = {
-        key: data.order.key_id || '',
+        key: razorpayKey,
         amount: data.order.amount,
         currency: data.order.currency,
         name: 'RSendix.pro',
         description: `${data.credits} Credits`,
         order_id: data.order.id,
         handler: async (response) => {
-          const verify = await API.post('/billing/razorpay/verify', {
-            razorpay_order_id: response.razorpay_order_id,
-            razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_signature: response.razorpay_signature,
-            invoiceId: data.invoice._id
-          });
-          if (verify.data.success) {
-            alert('Payment successful! Credits added to your account.');
-            setPurchaseAmount('');
-            fetchInvoices();
+          try {
+            const verify = await API.post('/billing/razorpay/verify', {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              invoiceId: data.invoice._id
+            });
+            if (verify.data.success) {
+              alert('Payment successful! Credits added to your account.');
+              setPurchaseAmount('');
+              fetchInvoices();
+            }
+          } catch (err) {
+            alert(err.response?.data?.message || 'Payment done, but verification failed. Please contact admin with payment ID: ' + (response.razorpay_payment_id || ''));
+          } finally {
+            setProcessing(false);
           }
         },
         modal: { ondismiss: () => setProcessing(false) }

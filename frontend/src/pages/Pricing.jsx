@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
 import API from '../utils/api';
+import { loadRazorpayCheckout } from '../utils/razorpay';
 import { HiOutlineCheck, HiOutlineX, HiOutlineArrowRight } from 'react-icons/hi';
 import { FaWhatsapp } from 'react-icons/fa';
 
@@ -130,6 +131,10 @@ export default function Pricing() {
     setSubscribing(plan.id);
     setProcessing(true);
     try {
+      if (plan.price > 0) {
+        const checkoutLoaded = await loadRazorpayCheckout();
+        if (!checkoutLoaded) throw new Error('Payment window could not be loaded. Please check your internet connection and try again.');
+      }
       const { data } = await API.post('/billing/subscribe', {
         planId: plan.id === 'free' ? 'free' : plan.id,
         paymentMethod: 'razorpay'
@@ -140,29 +145,40 @@ export default function Pricing() {
         return;
       }
       if (!data.success) throw new Error(data.message);
+      const razorpayKey = data.key_id || data.order?.key_id || '';
+      if (!razorpayKey || !data.order?.id) throw new Error('Online payment is not configured yet. Please contact admin.');
       const options = {
-        key: data.order.key_id || '',
+        key: razorpayKey,
         amount: data.order.amount,
         currency: data.order.currency,
         name: 'RSendix.pro',
         description: `${data.plan.name} Plan`,
         order_id: data.order.id,
         handler: async (response) => {
-          const verify = await API.post('/billing/subscribe/confirm', {
-            invoiceId: data.invoice._id,
-            paymentId: response.razorpay_payment_id,
-            paymentMethod: 'razorpay'
-          });
-          if (verify.data.success) {
-            setCurrentPlan(data.plan.name.toLowerCase());
+          try {
+            const verify = await API.post('/billing/subscribe/confirm', {
+              invoiceId: data.invoice._id,
+              paymentId: response.razorpay_payment_id,
+              paymentMethod: 'razorpay'
+            });
+            if (verify.data.success) {
+              setCurrentPlan(data.plan.name.toLowerCase());
+              alert('Payment successful! Plan activated.');
+            }
+          } catch (err) {
+            alert(err.response?.data?.message || 'Payment done, but plan activation failed. Please contact admin with payment ID: ' + (response.razorpay_payment_id || ''));
+          } finally {
+            setProcessing(false);
+            setSubscribing(null);
           }
         },
         modal: { ondismiss: () => { setProcessing(false); setSubscribing(null); } }
       };
       const rzp = new window.Razorpay(options);
-      rzp.on('payment.failed', () => { setProcessing(false); setSubscribing(null); });
+      rzp.on('payment.failed', () => { alert('Payment failed'); setProcessing(false); setSubscribing(null); });
       rzp.open();
     } catch (err) {
+      alert(err.response?.data?.message || err.message || 'Payment could not be started. Please try again.');
       setProcessing(false);
       setSubscribing(null);
     }

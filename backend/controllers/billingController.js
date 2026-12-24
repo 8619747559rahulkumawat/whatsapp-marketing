@@ -78,19 +78,30 @@ exports.createInvoice = async (req, res) => {
 
 exports.createRazorpayOrder = async (req, res) => {
   try {
+    if (!billingService.isRazorpayConfigured()) {
+      return res.status(503).json({ success: false, message: 'Online payment is not configured yet. Please use the UPI payment option below, or contact admin.' });
+    }
     const { amount, currency } = req.body;
+    const amountNum = Number(amount);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      return res.status(400).json({ success: false, message: 'Valid amount is required' });
+    }
     const rate = await billingService.getCreditRate();
-    const credits = Math.floor(amount / rate);
-    const order = await billingService.createRazorpayOrder(amount, currency, `credits_${req.user._id}`);
+    const credits = Math.floor(amountNum / rate);
+    const order = await billingService.createRazorpayOrder(amountNum, currency, `credits_${req.user._id}`);
     const invoice = await billingService.createInvoice({
       tenantId: req.tenant._id,
       userId: req.user._id,
-      amount,
+      amount: amountNum,
       currency: currency || 'INR',
-      items: [{ description: `${credits} Credits`, quantity: 1, unitPrice: amount, total: amount }],
+      items: [{ description: `${credits} Credits`, quantity: 1, unitPrice: amountNum, total: amountNum }],
       planId: null
     });
-    res.json({ success: true, order, invoice, credits, rate });
+    // Razorpay's order object does not contain key_id, but Checkout needs
+    // the public key id on the client — return it explicitly (top-level
+    // and inside order for existing frontend code). Secret never leaves server.
+    const keyId = billingService.getRazorpayKeyId();
+    res.json({ success: true, key_id: keyId, order: { ...order, key_id: keyId }, invoice, credits, rate });
   } catch (err) {
     res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
@@ -98,7 +109,13 @@ exports.createRazorpayOrder = async (req, res) => {
 
 exports.verifyRazorpayPayment = async (req, res) => {
   try {
+    if (!billingService.isRazorpayConfigured()) {
+      return res.status(503).json({ success: false, message: 'Online payment is not configured yet. Please contact admin.' });
+    }
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature, invoiceId } = req.body;
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !invoiceId) {
+      return res.status(400).json({ success: false, message: 'Missing payment details' });
+    }
     const isValid = billingService.verifyRazorpayPayment(razorpay_order_id, razorpay_payment_id, razorpay_signature);
     if (!isValid) {
       return res.status(400).json({ success: false, message: 'Payment verification failed' });
@@ -210,6 +227,10 @@ exports.subscribeToPlan = async (req, res) => {
       return res.json({ success: true, plan: { name: plan.name }, message: `Subscribed to ${plan.name} plan` });
     }
 
+    if (paymentMethod === 'razorpay' && !billingService.isRazorpayConfigured()) {
+      return res.status(503).json({ success: false, message: 'Online payment is not configured yet. Please use UPI payment, or contact admin.' });
+    }
+
     const invoice = await billingService.createInvoice({
       tenantId: req.tenant._id,
       userId: req.user._id,
@@ -222,7 +243,8 @@ exports.subscribeToPlan = async (req, res) => {
     if (paymentMethod === 'razorpay') {
       const order = await billingService.createRazorpayOrder(plan.price, plan.currency, `plan_${planId}`);
       await Invoice.findByIdAndUpdate(invoice._id, { razorpayOrderId: order.id });
-      return res.json({ success: true, order, invoice, plan, paymentMethod: 'razorpay' });
+      const keyId = billingService.getRazorpayKeyId();
+      return res.json({ success: true, key_id: keyId, order: { ...order, key_id: keyId }, invoice, plan, paymentMethod: 'razorpay' });
     }
 
     if (paymentMethod === 'stripe') {
