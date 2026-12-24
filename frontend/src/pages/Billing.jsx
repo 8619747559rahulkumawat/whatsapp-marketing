@@ -18,6 +18,9 @@ export default function Billing() {
   const [upiRef, setUpiRef] = useState('');
   const [upiAmount, setUpiAmount] = useState('');
   const [verifying, setVerifying] = useState(false);
+  const [userRole, setUserRole] = useState('');
+  const [pendingUpi, setPendingUpi] = useState([]);
+  const [upiActing, setUpiActing] = useState(null);
 
   useEffect(() => {
     Promise.all([fetchPlans(), fetchInvoices(), fetchCurrentPlan()]);
@@ -49,11 +52,51 @@ export default function Billing() {
     } catch { console.error('Operation failed'); }
   };
 
+  const fetchPendingUpi = async () => {
+    try {
+      const { data } = await API.get('/billing/upi/pending');
+      if (data.success) setPendingUpi(data.invoices || []);
+    } catch { /* non-admins get 403 — section stays hidden */ }
+  };
+
+  useEffect(() => {
+    if (userRole === 'admin' || userRole === 'super_admin') fetchPendingUpi();
+  }, [userRole]);
+
+  const handleUpiApprove = async (id) => {
+    if (upiActing) return;
+    setUpiActing(id);
+    try {
+      const { data } = await API.post(`/billing/upi/${id}/approve`);
+      alert(data.message || 'UPI payment approved. Credits added.');
+      fetchPendingUpi();
+      fetchInvoices();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Approval failed');
+    } finally { setUpiActing(null); }
+  };
+
+  const handleUpiReject = async (id) => {
+    if (upiActing || !window.confirm('Reject this UPI payment? Credits will NOT be added.')) return;
+    setUpiActing(id);
+    try {
+      const { data } = await API.post(`/billing/upi/${id}/reject`);
+      alert(data.message || 'UPI payment rejected');
+      fetchPendingUpi();
+      fetchInvoices();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Rejection failed');
+    } finally { setUpiActing(null); }
+  };
+
   const fetchCurrentPlan = async () => {
     try {
       const { data } = await API.get('/auth/me');
       if (data.success && data.user?.tenantId) {
         setCurrentPlan(data.user.tenantId.plan || 'free');
+      }
+      if (data.success && data.user?.role) {
+        setUserRole(data.user.role);
       }
     } catch { console.error('Operation failed'); }
   };
@@ -193,11 +236,13 @@ export default function Billing() {
     doc.save(`invoice-${inv.invoiceNumber || inv._id}.pdf`);
   };
 
+  const isAdmin = userRole === 'admin' || userRole === 'super_admin';
   const tabs = [
     { id: 'plans', label: 'Subscription Plans', icon: HiOutlineCreditCard },
     { id: 'purchase', label: 'Buy Credits', icon: HiOutlineCash },
     { id: 'qr', label: 'QR Payment', icon: HiOutlineQrcode },
-    { id: 'invoices', label: 'Invoices', icon: HiOutlineDocumentText }
+    { id: 'invoices', label: 'Invoices', icon: HiOutlineDocumentText },
+    ...(isAdmin ? [{ id: 'upi-pending', label: `UPI Approvals${pendingUpi.length ? ` (${pendingUpi.length})` : ''}`, icon: HiOutlineCheck }] : [])
   ];
 
   if (loading) return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500" /></div>;
@@ -343,6 +388,50 @@ export default function Billing() {
                   </tr>
                 ))}
                 {invoices.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-gray-500">No invoices yet</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'upi-pending' && isAdmin && (
+        <div className="glass-card overflow-hidden">
+          <div className="p-4 sm:p-6 border-b border-white/10 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-white font-semibold">Pending UPI Payments</h3>
+              <p className="text-gray-400 text-xs sm:text-sm mt-1">Approve to add credits to the user, or reject if payment is not received.</p>
+            </div>
+            <button onClick={fetchPendingUpi} className="px-3 py-1.5 rounded-lg text-xs sm:text-sm bg-white/5 hover:bg-white/10 text-gray-200 shrink-0">Refresh</button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead><tr className="table-header">
+                <th className="p-2 sm:p-4 text-left whitespace-nowrap">User</th>
+                <th className="p-2 sm:p-4 text-left whitespace-nowrap">Amount</th>
+                <th className="p-2 sm:p-4 text-left whitespace-nowrap">UPI Txn ID</th>
+                <th className="p-2 sm:p-4 text-left whitespace-nowrap">Date</th>
+                <th className="p-2 sm:p-4 text-center whitespace-nowrap">Action</th>
+              </tr></thead>
+              <tbody>
+                {pendingUpi.map((inv) => (
+                  <tr key={inv._id} className="table-row">
+                    <td className="p-2 sm:p-4 text-gray-200 whitespace-nowrap">{inv.userId?.email || inv.userId?.name || '-'}</td>
+                    <td className="p-2 sm:p-4 text-gray-300 whitespace-nowrap">₹ {inv.amount}</td>
+                    <td className="p-2 sm:p-4 text-gray-400 text-sm whitespace-nowrap">{inv.paymentId || '-'}</td>
+                    <td className="p-2 sm:p-4 text-gray-400 text-sm whitespace-nowrap">{new Date(inv.createdAt).toLocaleDateString()}</td>
+                    <td className="p-2 sm:p-4 text-center whitespace-nowrap">
+                      <button onClick={() => handleUpiApprove(inv._id)} disabled={upiActing === inv._id}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium bg-green-600 hover:bg-green-700 text-white disabled:opacity-50 mr-2">
+                        {upiActing === inv._id ? '...' : 'Approve'}
+                      </button>
+                      <button onClick={() => handleUpiReject(inv._id)} disabled={upiActing === inv._id}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium bg-red-600/80 hover:bg-red-600 text-white disabled:opacity-50">
+                        Reject
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {pendingUpi.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-gray-500">No pending UPI payments 🎉</td></tr>}
               </tbody>
             </table>
           </div>

@@ -958,7 +958,16 @@ const waitForSessionQr = async (sessionId, io, timeoutMs = 120000) => {
   }
 
   if (session.qr) {
-    return { qr: session.qr, status: session.status === 'connected' ? 'connected' : 'connecting' };
+    // A stored QR is only valid while its socket is alive. After a server
+    // restart the in-memory socket is gone but the QR stays in the DB —
+    // serving that dead QR makes every scan fail. Clear it and fall
+    // through so a fresh socket generates a new QR.
+    if (sessions.has(sessionId)) {
+      return { qr: session.qr, status: session.status === 'connected' ? 'connected' : 'connecting' };
+    }
+    console.log(`[Baileys] ${sessionId}: stale QR in DB with no live socket — clearing, fresh QR will be generated`);
+    await Session.findOneAndUpdate({ sessionId }, { $set: { qr: '', qrCode: '' } }).catch(() => {});
+    session.qr = '';
   }
 
   // Only start a connection if there is NO existing socket AND no connecting attempt
@@ -1494,6 +1503,9 @@ const getGroups = async (sessionId) => {
 
 const restoreSessions = async (io) => {
   try {
+    // Any QR left in the DB belongs to a previous server run and is
+    // already expired — clear it now so clients never see a dead QR.
+    await Session.updateMany({}, { $set: { qr: '', qrCode: '' } }).catch(() => {});
     const activeSessions = await Session.find({ isActive: true });
     console.log(`Found ${activeSessions.length} sessions to restore`);
 

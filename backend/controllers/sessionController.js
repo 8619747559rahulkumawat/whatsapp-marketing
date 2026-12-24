@@ -27,10 +27,16 @@ exports.getSessions = async (req, res) => {
         session.status = 'connected';
       } else if (sock) {
         session.status = 'connecting';
-      } else if (session.qr && session.status !== 'connected') {
-        session.status = 'connecting';
+      } else {
+        // No live socket (e.g. right after a server restart): any QR stored
+        // in the DB is stale/dead and must never be shown. Clearing it here
+        // makes the frontend poll /qr, which starts a fresh socket and
+        // returns a live QR. A DB status of 'connected' with no socket is
+        // shown as 'connecting' until restore finishes/fails.
+        session.qr = '';
+        session.qrCode = '';
+        if (session.status === 'connected') session.status = 'connecting';
       }
-      // else keep DB status as-is (disconnected, connecting, etc.)
     }
     
     if (req.user.role === 'admin' || req.user.role === 'super_admin') {
