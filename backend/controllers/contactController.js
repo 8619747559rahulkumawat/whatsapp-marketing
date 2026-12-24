@@ -379,11 +379,27 @@ exports.startGroupScrape = async (req, res) => {
     try {
       const metadata = await sock.groupMetadata(groupJid);
       groupSubject = metadata.subject || groupSubject;
-      participants = (metadata.participants || []).map(p => ({
-        jid: p.id,
-        name: '',
-        phone: p.id.split('@')[0].replace(/[^0-9]/g, ''),
-        isAdmin: ['admin', 'superadmin'].includes(p.admin || '')
+      participants = await Promise.all((metadata.participants || []).map(async (p) => {
+        // Baileys 7 participants may carry a @lid id; the real phone number
+        // is then in p.phoneNumber, or resolvable via the LID mapping.
+        let phone = '';
+        const pnJid = p.phoneNumber || (p.id?.endsWith('@s.whatsapp.net') ? p.id : '');
+        if (pnJid) phone = String(pnJid).split('@')[0].replace(/[^0-9]/g, '').slice(-10);
+        if (!phone && p.id?.endsWith('@lid')) {
+          try {
+            const resolved = await sock.signalRepository?.lidMapping?.getPNForLID?.(p.id);
+            if (resolved) phone = String(resolved).split('@')[0].replace(/[^0-9]/g, '').slice(-10);
+          } catch { /* LID mapping unavailable */ }
+        }
+        const store = sock.contacts;
+        const contact = (store instanceof Map ? store.get(p.id) : store?.[p.id])
+          || (p.phoneNumber ? (store instanceof Map ? store.get(p.phoneNumber) : store?.[p.phoneNumber]) : undefined);
+        return {
+          jid: p.id,
+          name: contact?.name || contact?.notify || contact?.verifiedName || contact?.pushName || '',
+          phone,
+          isAdmin: ['admin', 'superadmin'].includes(p.admin || '')
+        };
       }));
     } catch (err) {
       console.log(`[GroupScrape] Could not fetch metadata for ${groupJid}, saving without participants:`, err.message);
@@ -435,10 +451,24 @@ exports.scrapeAllGroups = async (req, res) => {
         const metadata = await sock.groupMetadata(jid);
         for (const p of (metadata.participants || [])) {
           if (!seen.has(p.id)) {
+            // Resolve real phone number: p.phoneNumber (Baileys 7 @lid
+            // participants) or LID mapping; never store raw LID digits.
+            let phone = '';
+            const pnJid = p.phoneNumber || (p.id?.endsWith('@s.whatsapp.net') ? p.id : '');
+            if (pnJid) phone = String(pnJid).split('@')[0].replace(/[^0-9]/g, '').slice(-10);
+            if (!phone && p.id?.endsWith('@lid')) {
+              try {
+                const resolved = await sock.signalRepository?.lidMapping?.getPNForLID?.(p.id);
+                if (resolved) phone = String(resolved).split('@')[0].replace(/[^0-9]/g, '').slice(-10);
+              } catch { /* LID mapping unavailable */ }
+            }
+            const store = sock.contacts;
+            const contact = (store instanceof Map ? store.get(p.id) : store?.[p.id])
+              || (p.phoneNumber ? (store instanceof Map ? store.get(p.phoneNumber) : store?.[p.phoneNumber]) : undefined);
             seen.set(p.id, {
               jid: p.id,
-              name: '',
-              phone: p.id.split('@')[0].replace(/[^0-9]/g, ''),
+              name: contact?.name || contact?.notify || contact?.verifiedName || contact?.pushName || '',
+              phone,
               isAdmin: ['admin', 'superadmin'].includes(p.admin || '')
             });
           }

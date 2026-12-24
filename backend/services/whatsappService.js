@@ -406,6 +406,79 @@ const useMongoDBAuthState = async (sessionId) => {
   return { state, saveCreds };
 };
 
+// --- Contacts -> MongoDB sync with LID -> phone resolution ------------
+// Baileys 7 contacts often arrive as @lid JIDs that carry no phone number.
+// Resolve them via the pn entries' `lid` field (reverse map built from the
+// batch + live contacts stores) or the signal repository's LID mapping,
+// then upsert real phone contacts into the Contact collection so the
+// Contacts page, Export, Bulk SMS and Messages have data. Previously only
+// messaging-history contacts (non-LID) reached MongoDB; contacts.upsert /
+// sock.contacts population wrote to memory/file only, leaving the DB —
+// and every DB-backed feature — empty.
+const syncContactsToDB = async (sessionId, contactsArray, source = 'baileys_sync') => {
+  try {
+    if (!Array.isArray(contactsArray) || contactsArray.length === 0) return;
+    const sock = sessions.get(sessionId);
+    const sess = await Session.findOne({ sessionId }).select('userId').lean();
+    if (!sess?.userId) return;
+
+    const lidToPn = new Map();
+    const scanForMappings = (c) => {
+      if (c?.id?.endsWith('@s.whatsapp.net') && c.lid) lidToPn.set(String(c.lid), c.id);
+    };
+    contactsArray.forEach(scanForMappings);
+    const cmap = sessionsContactMap.get(sessionId);
+    if (cmap) for (const c of cmap.values()) scanForMappings(c);
+    if (sock?.contacts) {
+      const storeVals = sock.contacts instanceof Map ? sock.contacts.values() : Object.values(sock.contacts);
+      for (const c of storeVals) scanForMappings(c);
+    }
+
+    const digitsOf = (jid) => {
+      const raw = String(jid || '').split('@')[0].replace(/[^0-9]/g, '');
+      return raw.length >= 10 && raw.length <= 15 ? raw.slice(-10) : '';
+    };
+
+    const byPhone = new Map();
+    for (const c of contactsArray) {
+      if (!c?.id || c.id.includes('@g.us') || c.id.endsWith('@broadcast')) continue;
+      let phone = '';
+      if (c.id.endsWith('@s.whatsapp.net')) {
+        phone = digitsOf(c.id);
+      } else if (c.id.endsWith('@lid')) {
+        let pnJid = lidToPn.get(c.id);
+        if (!pnJid) {
+          try {
+            pnJid = await sock?.signalRepository?.lidMapping?.getPNForLID?.(c.id);
+          } catch { /* LID mapping unavailable */ }
+        }
+        if (pnJid) phone = digitsOf(pnJid);
+      }
+      if (!phone) continue;
+      const name = c.name || c.notify || c.verifiedName || c.pushName || c.fullName || '';
+      const prev = byPhone.get(phone);
+      byPhone.set(phone, { phone, name: name || prev?.name || '' });
+    }
+    if (byPhone.size === 0) return;
+
+    const Contact = require('../models/Contact');
+    const bulkOps = [...byPhone.values()].map(({ phone, name }) => ({
+      updateOne: {
+        filter: { userId: sess.userId, phone },
+        upsert: true,
+        update: {
+          $set: { phone, source, sessionId, ...(name ? { name } : {}) },
+          $setOnInsert: { name }
+        }
+      }
+    }));
+    await Contact.bulkWrite(bulkOps);
+    console.log(`[Baileys] Synced ${bulkOps.length} contacts to MongoDB for ${sessionId} (${source})`);
+  } catch (e) {
+    console.error(`[Baileys] Contacts MongoDB sync error for ${sessionId}:`, e.message);
+  }
+};
+
 const connectSession = async (sessionId, io) => {
   // Check for stale connection attempts
   if (connectingSessions.has(sessionId)) {
@@ -526,6 +599,10 @@ const connectSession = async (sessionId, io) => {
                   for (const [jid, c] of entries) existing[jid] = c;
                   fs.writeFileSync(cFile, JSON.stringify(existing));
                   console.log(`[Baileys] Immediately populated ${entries.length} contacts for ${sessionId} from sock.contacts`);
+                  // Also persist resolved phone contacts to MongoDB so DB-backed
+                  // features (Contacts page, Export, Bulk SMS) have data even
+                  // when messaging-history.set does not fire (reconnects).
+                  await syncContactsToDB(sessionId, entries.map(([jid, c]) => ({ ...c, id: c.id || jid })), 'baileys_sock_contacts');
                 }
               }
             }
@@ -665,36 +742,12 @@ const connectSession = async (sessionId, io) => {
           }
           fs.writeFileSync(contactFile, JSON.stringify(existing));
         } catch (e) { console.error('[Baileys] History contacts persist error:', e.message); }
-        // Also auto-sync history contacts to MongoDB (skip LIDs)
-        try {
-          const Contact = require('../models/Contact');
-          const sess = await Session.findOne({ sessionId });
-          if (sess?.userId) {
-            const bulkOps = [];
-            for (const c of contacts) {
-              if (!c.id || c.id.includes('@lid') || c.id.includes('@g.us')) continue;
-              const raw = c.id.split('@')[0].replace(/[^0-9]/g, '');
-              if (raw.length > 13 || raw.length < 10) continue; // skip LIDs
-                const phone = raw.slice(-10);
-                if (!phone) continue;
-                bulkOps.push({
-                  updateOne: {
-                    filter: { userId: sess.userId, phone },
-                    upsert: true,
-                    update: { $set: { name: c.name || c.notify || c.verifiedName || c.pushName || c.fullName || '', phone, source: 'baileys_history', sessionId } }
-                  }
-                });
-            }
-            if (bulkOps.length > 0) {
-              await Contact.bulkWrite(bulkOps);
-              console.log(`[Baileys] Synced ${bulkOps.length} history contacts to MongoDB for ${sessionId}`);
-            }
-          }
-        } catch (e) { console.error('[Baileys] History contacts MongoDB sync error:', e.message); }
+        // Also sync history contacts to MongoDB (LIDs resolved to phones)
+        await syncContactsToDB(sessionId, contacts, 'baileys_history');
       }
     });
 
-    sock.ev.on('contacts.upsert', (contacts) => {
+    sock.ev.on('contacts.upsert', async (contacts) => {
       console.log(`[Baileys] Contacts upsert for ${sessionId}: ${contacts?.length} contacts`);
       const cmap = sessionsContactMap.get(sessionId);
       if (cmap) {
@@ -711,9 +764,10 @@ const connectSession = async (sessionId, io) => {
         fs.writeFileSync(contactFile, JSON.stringify(existing));
         console.log(`[Baileys] Saved ${Object.keys(existing).length} contacts to ${contactFile}`);
       } catch (e) { console.error('[Baileys] Contact persist error:', e.message); }
+      await syncContactsToDB(sessionId, contacts, 'baileys_contacts_upsert');
     });
 
-    sock.ev.on('contacts.update', (contacts) => {
+    sock.ev.on('contacts.update', async (contacts) => {
       const cmap = sessionsContactMap.get(sessionId);
       if (cmap) {
         for (const c of contacts) {
@@ -730,6 +784,7 @@ const connectSession = async (sessionId, io) => {
         }
         fs.writeFileSync(contactFile, JSON.stringify(existing));
       } catch (e) { console.error('[Baileys] contacts.update persist error:', e.message); }
+      await syncContactsToDB(sessionId, contacts, 'baileys_contacts_update');
     });
 
     sock.ev.on('messages.upsert', async (m) => {
@@ -1878,7 +1933,7 @@ const createPairingSession = async (sessionId, phoneNumber, io) => {
     }
 
     // Set up event handlers (same as connectSession)
-    sock.ev.on('contacts.upsert', (contacts) => {
+    sock.ev.on('contacts.upsert', async (contacts) => {
       console.log(`[Baileys] Contacts upsert for ${sessionId}: ${contacts?.length} contacts`);
       const cmap = sessionsContactMap.get(sessionId);
       if (cmap) { for (const c of contacts) { if (c.id) cmap.set(c.id, c); } }
@@ -1888,9 +1943,10 @@ const createPairingSession = async (sessionId, phoneNumber, io) => {
         for (const c of contacts) { if (c.id) existing[c.id] = c; }
         fs.writeFileSync(contactFile, JSON.stringify(existing));
       } catch (e) { console.error('[Baileys] Contact persist error:', e.message); }
+      await syncContactsToDB(sessionId, contacts, 'baileys_pairing_upsert');
     });
 
-    sock.ev.on('contacts.update', (contacts) => {
+    sock.ev.on('contacts.update', async (contacts) => {
       const cmap = sessionsContactMap.get(sessionId);
       if (cmap) { for (const c of contacts) { if (c.id) cmap.set(c.id, cmap.has(c.id) ? { ...cmap.get(c.id), ...c } : c); } }
       try {
@@ -1899,6 +1955,7 @@ const createPairingSession = async (sessionId, phoneNumber, io) => {
         for (const c of contacts) { if (c.id) existing[c.id] = existing[c.id] ? { ...existing[c.id], ...c } : c; }
         fs.writeFileSync(contactFile, JSON.stringify(existing));
       } catch (e) { console.error('[Baileys] Pairing contacts.update persist error:', e.message); }
+      await syncContactsToDB(sessionId, contacts, 'baileys_pairing_update');
     });
 
     const sessionDoc = await Session.findOne({ sessionId });
