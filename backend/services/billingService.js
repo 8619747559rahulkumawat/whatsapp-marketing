@@ -95,17 +95,26 @@ exports.generateInvoiceNumber = async () => {
     { $inc: { seq: 1 } },
     { upsert: true, returnDocument: 'after' }
   );
-  const seq = (result && result.seq) || 1;
+  // MongoDB driver v6 (mongoose 8) returns { value: doc }, older drivers
+  // returned the doc directly. Reading only result.seq always gave 1, so
+  // every invoice after the first got INV-YYYY-000001 and hit the unique
+  // index (E11000) -> generic 500 on payment endpoints.
+  const seq = result?.value?.seq ?? result?.seq ?? 1;
   return `INV-${year}-${String(seq).padStart(6, '0')}`;
 };
 
 exports.createInvoice = async ({ tenantId, userId, amount, currency, items, billingDetails, planId }) => {
-  const invoiceNumber = await this.generateInvoiceNumber();
+  const invoiceNumber = await exports.generateInvoiceNumber();
+  // planId comes from the client on some flows (e.g. UPI verify sends the
+  // pricing page's string ids like 'starter'). Passing a non-ObjectId into
+  // the ObjectId field throws a CastError and kills invoice creation, so
+  // only keep real ObjectIds — credits do not depend on planId.
+  const safePlanId = planId && mongoose.Types.ObjectId.isValid(planId) ? planId : null;
   return Invoice.create({
     tenantId,
     userId,
     invoiceNumber,
-    planId,
+    planId: safePlanId,
     amount,
     currency: currency || 'INR',
     items: items || [{ description: 'Credits', quantity: 1, unitPrice: amount, total: amount }],

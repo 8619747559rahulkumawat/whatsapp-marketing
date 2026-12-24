@@ -329,8 +329,14 @@ exports.verifyUpiPayment = async (req, res) => {
     }
     const rate = await billingService.getCreditRate();
     const credits = Math.floor(amt / rate);
+    // req.tenant is not always set (e.g. super_admin without a tenant
+    // switch) — falling back to the user's tenant avoids a TypeError 500.
+    const tenantId = req.tenant?._id || req.user?.tenantId;
+    if (!tenantId) {
+      return res.status(400).json({ success: false, message: 'Your account is not linked to a billing tenant yet. Please contact admin.' });
+    }
     const invoice = await billingService.createInvoice({
-      tenantId: req.tenant._id,
+      tenantId,
       userId: req.user._id,
       amount: amt,
       currency: 'INR',
@@ -351,6 +357,7 @@ exports.verifyUpiPayment = async (req, res) => {
       status: 'pending_review'
     });
   } catch (err) {
+    console.error('[billing] verifyUpiPayment failed:', err);
     res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }
 };
