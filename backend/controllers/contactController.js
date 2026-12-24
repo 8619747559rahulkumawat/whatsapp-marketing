@@ -430,7 +430,9 @@ exports.startGroupScrape = async (req, res) => {
     let participants = [];
     let groupSubject = groupName || groupJid;
     try {
-      const metadata = await sock.groupMetadata(groupJid);
+      const metadata = await (whatsappService.withTimeout
+        ? whatsappService.withTimeout(sock.groupMetadata(groupJid), 30000, 'Timed out fetching group members from WhatsApp. Please try again in a minute, or reconnect the session from WhatsApp Sessions.')
+        : sock.groupMetadata(groupJid));
       groupSubject = metadata.subject || groupSubject;
       participants = await Promise.all((metadata.participants || []).map(async (p) => {
         // Baileys 7 participants may carry a @lid id; the real phone number
@@ -455,7 +457,15 @@ exports.startGroupScrape = async (req, res) => {
         };
       }));
     } catch (err) {
-      console.log(`[GroupScrape] Could not fetch metadata for ${groupJid}, saving without participants:`, err.message);
+      // Do NOT save an empty "completed" scrape on failure — the user would
+      // see a successful-looking scrape with 0 members and blame the data.
+      // Return a clear, retryable error instead.
+      console.log(`[GroupScrape] Could not fetch metadata for ${groupJid}:`, err.message);
+      const isTimeout = /timed out/i.test(err.message || '');
+      return res.status(isTimeout ? 504 : 500).json({
+        success: false,
+        message: isTimeout ? err.message : `Could not fetch members of this group from WhatsApp (${String(err.message || 'unknown error').slice(0, 160)}). Make sure the group JID is correct and the session is connected, then try again.`
+      });
     }
 
     // Dedupe by resolved phone (fallback jid) — the same person can appear
@@ -475,7 +485,7 @@ exports.startGroupScrape = async (req, res) => {
     });
     res.status(201).json({ success: true, scrape, message: `Group scraped successfully with ${participants.length} members.` });
   } catch (err) {
-    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
+    res.status(500).json({ success: false, message: (err.message || 'Failed to scrape group').slice(0, 300) });
   }
 };
 
@@ -493,50 +503,51 @@ exports.scrapeAllGroups = async (req, res) => {
       return res.status(400).json({ success: false, message: 'WhatsApp session not connected. Please scan QR code first.' });
     }
 
-    const allGroups = await sock.groupFetchAllParticipating();
+    const allGroups = await (whatsappService.withTimeout
+      ? whatsappService.withTimeout(sock.groupFetchAllParticipating(), 60000, 'Timed out fetching your WhatsApp groups. Please check the session on the WhatsApp Sessions page (reconnect if needed), then try again.')
+      : sock.groupFetchAllParticipating());
     const groupEntries = Object.entries(allGroups);
     if (!groupEntries.length) {
       return res.status(400).json({ success: false, message: 'No WhatsApp groups found on this account.' });
     }
 
-    const seen = new Map();
-    let totalScraped = 0;
-    const errors = [];
-
-    for (const [jid, g] of groupEntries) {
-      try {
-        const metadata = await sock.groupMetadata(jid);
-        for (const p of (metadata.participants || [])) {
-          if (!seen.has(p.id)) {
-            // Resolve real phone number: p.phoneNumber (Baileys 7 @lid
-            // participants) or LID mapping; never store raw LID digits.
-            let phone = '';
-            const pnJid = p.phoneNumber || (p.id?.endsWith('@s.whatsapp.net') ? p.id : '');
-            if (pnJid) phone = String(pnJid).split('@')[0].replace(/[^0-9]/g, '').slice(-10);
-            if (!phone && p.id?.endsWith('@lid')) {
-              try {
-                const resolved = await sock.signalRepository?.lidMapping?.getPNForLID?.(p.id);
-                if (resolved) phone = String(resolved).split('@')[0].replace(/[^0-9]/g, '').slice(-10);
-              } catch { /* LID mapping unavailable */ }
-            }
-            const store = sock.contacts;
-            const contact = (store instanceof Map ? store.get(p.id) : store?.[p.id])
-              || (p.phoneNumber ? (store instanceof Map ? store.get(p.phoneNumber) : store?.[p.phoneNumber]) : undefined);
-            seen.set(p.id, {
-              jid: p.id,
-              name: contact?.name || contact?.notify || contact?.verifiedName || contact?.pushName || '',
-              phone,
-              isAdmin: ['admin', 'superadmin'].includes(p.admin || '')
-            });
-          }
-        }
-        totalScraped += metadata.participants?.length || 0;
-      } catch (err) {
-        errors.push(g.subject || jid);
+    // groupFetchAllParticipating already returns every group's participants.
+    // The old code re-fetched groupMetadata once per group (N extra WhatsApp
+    // round-trips) — that alone made "Scrape All Groups" time out. Reuse the
+    // participants from this single call and dedupe first, then resolve.
+    const rawByKey = new Map();
+    for (const [, g] of groupEntries) {
+      for (const p of (g.participants || [])) {
+        const pnJid = p.phoneNumber || (p.id?.endsWith('@s.whatsapp.net') ? p.id : '');
+        const phoneKey = pnJid ? String(pnJid).split('@')[0].replace(/[^0-9]/g, '').slice(-10) : '';
+        const key = phoneKey || p.id;
+        if (key && !rawByKey.has(key)) rawByKey.set(key, p);
       }
     }
 
-    const participants = Array.from(seen.values());
+    const participants = [];
+    for (const p of rawByKey.values()) {
+      // Resolve real phone number: p.phoneNumber (Baileys 7 @lid
+      // participants) or LID mapping; never store raw LID digits.
+      let phone = '';
+      const pnJid = p.phoneNumber || (p.id?.endsWith('@s.whatsapp.net') ? p.id : '');
+      if (pnJid) phone = String(pnJid).split('@')[0].replace(/[^0-9]/g, '').slice(-10);
+      if (!phone && p.id?.endsWith('@lid')) {
+        try {
+          const resolved = await sock.signalRepository?.lidMapping?.getPNForLID?.(p.id);
+          if (resolved) phone = String(resolved).split('@')[0].replace(/[^0-9]/g, '').slice(-10);
+        } catch { /* LID mapping unavailable */ }
+      }
+      const store = sock.contacts;
+      const contact = (store instanceof Map ? store.get(p.id) : store?.[p.id])
+        || (p.phoneNumber ? (store instanceof Map ? store.get(p.phoneNumber) : store?.[p.phoneNumber]) : undefined);
+      participants.push({
+        jid: p.id,
+        name: contact?.name || contact?.notify || contact?.verifiedName || contact?.pushName || '',
+        phone,
+        isAdmin: ['admin', 'superadmin'].includes(p.admin || '')
+      });
+    }
 
     const scrape = await GroupScrape.create({
       tenantId: req.tenant?._id || req.user?.tenantId,
@@ -553,10 +564,10 @@ exports.scrapeAllGroups = async (req, res) => {
     res.status(201).json({
       success: true,
       scrape,
-      message: `Scraped ${participants.length} unique members from ${groupEntries.length} groups.${errors.length ? ` Failed for: ${errors.join(', ')}` : ''}`
+      message: `Scraped ${participants.length} unique members from ${groupEntries.length} groups.`
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
+    res.status(500).json({ success: false, message: (err.message || 'Failed to scrape all groups').slice(0, 300) });
   }
 };
 

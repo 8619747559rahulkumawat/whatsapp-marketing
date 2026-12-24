@@ -141,7 +141,9 @@ exports.getGroups = async (req, res) => {
     const groups = await whatsappService.getGroups(req.params.id);
     res.json({ success: true, groups });
   } catch (err) {
-    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
+    // Operational errors (not connected / WhatsApp too slow) must reach the
+    // user as-is — a generic "Internal server error" hides what to fix.
+    res.status(500).json({ success: false, message: (err.message || 'Failed to fetch groups').slice(0, 300) });
   }
 };
 
@@ -828,7 +830,12 @@ exports.exportContacts = async (req, res) => {
 
     // Verify session is still connected before expensive operations
     const sock = whatsappService.sessions?.get?.(sessionId);
-    const isConnected = sock?.user && sock?.ws?.readyState === 1;
+    // Baileys 7: sock.ws is a wrapper without readyState — use the shared
+    // helper (isOpen/inner socket) or Export wrongly thinks the session is
+    // down and skips every live source.
+    const isConnected = whatsappService.isSocketTrulyReady
+      ? whatsappService.isSocketTrulyReady(sock)
+      : !!(sock?.user && sock?.ws?.readyState === 1);
     if (!isConnected && session.status === 'connected') {
       console.log('[ExportContacts] Session DB says connected but socket not ready. Proceeding with DB-only contacts.');
     }

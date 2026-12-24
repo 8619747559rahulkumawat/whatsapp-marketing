@@ -147,8 +147,8 @@ const randomDelay = (minSeconds = 15, maxSeconds = 30) => {
 // 3. Typing Emulation: Mimics human typing/recording state
 const emulateHumanActivity = async (sock, jid, mediaType = 'text') => {
   // Skip if WebSocket isn't fully open (presence will fail anyway)
-  if (!sock || sock.ws?.readyState !== 1) {
-    console.log(`[AntiBan] Skipping presence - WebSocket not OPEN (state=${sock?.ws?.readyState})`);
+  if (!sock || !isSocketTrulyReady(sock)) {
+    console.log(`[AntiBan] Skipping presence - WebSocket not OPEN (state=${getWsReadyState(sock)})`);
     return;
   }
   try {
@@ -185,11 +185,48 @@ const getSessionDir = (sessionId) => {
 // WebSocket readyState constants (ws library)
 const WS_OPEN = 1;
 
+// Baileys 7 changed sock.ws from the raw `ws` client into a WebSocketClient
+// wrapper: it has NO own `readyState` (always undefined) — openness is
+// exposed as `sock.ws.isOpen` (getter -> inner sock.ws.socket.readyState).
+// The old `sock.ws?.readyState === 1` check therefore never passed on
+// Baileys 7: every session looked "connecting" forever, getReadySocket
+// waited the full 60s (scrape/groups timeout), and send validation threw.
+// Normalise all shapes here and use this everywhere instead of readyState.
+const getWsReadyState = (sock) => {
+  const ws = sock?.ws;
+  if (!ws) return undefined;
+  if (ws.isOpen) return WS_OPEN;
+  if (typeof ws.readyState === 'number') return ws.readyState;
+  if (typeof ws.socket?.readyState === 'number') return ws.socket.readyState;
+  if (ws.isConnecting) return 0;
+  if (ws.isClosing) return 2;
+  if (ws.isClosed || 'isOpen' in ws || 'socket' in ws) return 3;
+  return undefined;
+};
+
 const isSocketTrulyReady = (sock) => {
   if (!sock) return false;
   if (!sock.user) return false;
-  const wsState = sock.ws?.readyState;
+  const wsState = getWsReadyState(sock);
+  // No ws info at all (legacy socket shape): an authenticated user is enough.
+  if (wsState === undefined) return true;
   return wsState === WS_OPEN;
+};
+
+// Race a Baileys query against a deadline so a slow/hung WhatsApp call
+// returns a clear error instead of hanging until the HTTP request times
+// out (the reported "Scrape timeout"). The underlying query is not
+// cancelled (Baileys has no abort), it just stops blocking the response.
+const withTimeout = async (promise, ms, message) => {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 const isSessionConnected = (sessionId) => {
@@ -208,7 +245,7 @@ const getConnectionStatus = async (sessionId) => {
     return { status: 'connected', phone: sock.user.id.split(':')[0], wsState: 'OPEN' };
   }
   if (sock && sock.user) {
-    const wsState = sock.ws?.readyState;
+    const wsState = getWsReadyState(sock);
     const label = wsState === 0 ? 'CONNECTING' : wsState === 1 ? 'OPEN' : wsState === 2 ? 'CLOSING' : 'CLOSED';
     return { status: 'connecting', phone: sock.user.id?.split(':')[0] || '', wsState: label };
   }
@@ -613,9 +650,9 @@ const connectSession = async (sessionId, io) => {
               if (reconnectTimers.has(sessionId) || connectingSessions.has(sessionId)) return;
               const s = sessions.get(sessionId);
               if (!s) return;
-              const wsOk = s.ws?.readyState === 1;
+              const wsOk = isSocketTrulyReady(s);
               if (!wsOk || !s.user) {
-                console.warn(`[Health] ${sessionId} UNHEALTHY: ws=${s.ws?.readyState}, user=${!!s.user}`);
+                console.warn(`[Health] ${sessionId} UNHEALTHY: ws=${getWsReadyState(s)}, user=${!!s.user}`);
               }
             }, 30000));
           }
@@ -1150,7 +1187,7 @@ const waitForSocketReady = async (sessionId, timeoutMs) => {
     const sock = sessions.get(sessionId);
     if (isSocketTrulyReady(sock)) return sock;
     if (sock && sock.ws) {
-      const state = sock.ws.readyState;
+      const state = getWsReadyState(sock);
       if (state !== 0) { // 0 = CONNECTING
         console.log(`[Baileys] ${sessionId} ws.readyState=${state} (1=OPEN), waiting...`);
       }
@@ -1159,7 +1196,7 @@ const waitForSocketReady = async (sessionId, timeoutMs) => {
   }
   const sock = sessions.get(sessionId);
   if (sock) {
-    console.warn(`[Baileys] ${sessionId} waitForSocketReady timeout. ws.readyState=${sock.ws?.readyState}, user=${!!sock.user}`);
+    console.warn(`[Baileys] ${sessionId} waitForSocketReady timeout. ws.readyState=${getWsReadyState(sock)}, user=${!!sock.user}`);
   }
   return null;
 };
@@ -1173,7 +1210,7 @@ const getOrReconnectSocket = async (sessionId, retries = 2) => {
   }
 
   if (sock && sock.user) {
-    console.warn(`[Baileys] ${sessionId} sock.user exists but WS not open (state=${sock.ws?.readyState}). Forcing reconnection...`);
+    console.warn(`[Baileys] ${sessionId} sock.user exists but WS not open (state=${getWsReadyState(sock)}). Forcing reconnection...`);
   }
 
   const pendingPromise = reconnectPromises.get(sessionId);
@@ -1302,8 +1339,8 @@ const validateSocketForSend = (sock, sessionId, context = 'send') => {
   if (!sock.user) {
     throw new Error(`[${context}] WhatsApp socket has no user (not authenticated). Session: ${sessionId}`);
   }
-  const wsState = sock.ws?.readyState;
-  if (wsState !== WS_OPEN) {
+  const wsState = getWsReadyState(sock);
+  if (wsState !== undefined && wsState !== WS_OPEN) {
     const stateLabel = wsState === 0 ? 'CONNECTING' : wsState === 2 ? 'CLOSING' : 'CLOSED';
     throw new Error(`[${context}] WhatsApp WebSocket is ${stateLabel} (readyState=${wsState}). Session: ${sessionId}. Wait and retry.`);
   }
@@ -1319,7 +1356,7 @@ const sendTextMessage = async (sessionId, to, text) => {
 
   // CRITICAL: Validate socket at send time, not just at connection time
   validateSocketForSend(sock, sessionId, 'sendTextMessage');
-  console.log(`[sendTextMessage] Socket validated: ws.readyState=${sock.ws?.readyState}, user=${sock.user?.id?.split(':')[0]}`);
+  console.log(`[sendTextMessage] Socket validated: ws.readyState=${getWsReadyState(sock)}, user=${sock.user?.id?.split(':')[0]}`);
 
   // 1. Resolve JID with onWhatsApp verification
   const { jid, verified, notOnWA } = await resolveJid(sock, to);
@@ -1595,7 +1632,7 @@ const getReadySocket = async (sessionId, timeoutMs = 60000) => {
   if (isSocketTrulyReady(sock)) return sock;
 
   if (sock && sock.user) {
-    console.warn(`[Baileys] ${sessionId} getReadySocket: user exists but WS not open (state=${sock.ws?.readyState})`);
+    console.warn(`[Baileys] ${sessionId} getReadySocket: user exists but WS not open (state=${getWsReadyState(sock)})`);
   }
 
   const pendingPromise = reconnectPromises.get(sessionId);
@@ -1618,7 +1655,10 @@ const getGroups = async (sessionId) => {
   if (!isSocketTrulyReady(sock)) {
     throw new Error('WhatsApp session not connected (WebSocket not OPEN). Please scan QR code from WhatsApp Sessions page first.');
   }
-  const groups = await sock.groupFetchAllParticipating();
+  const groups = await withTimeout(
+    sock.groupFetchAllParticipating(), 45000,
+    'Timed out fetching your WhatsApp groups. Please check the session on the WhatsApp Sessions page (reconnect if needed), then try again.'
+  );
   return Object.entries(groups).map(([id, g]) => ({
     id, name: g.subject, memberCount: g.size, profilePic: g.profilePictureUrl || ''
   }));
@@ -1664,7 +1704,7 @@ const restoreSessions = async (io) => {
         await Session.findOneAndUpdate({ sessionId: session.sessionId }, { status: 'connected' });
         console.log(`Session ${session.sessionId} restored successfully (WS OPEN)`);
       } else {
-        const wsState = sock?.ws?.readyState;
+        const wsState = getWsReadyState(sock);
         console.warn(`Session ${session.sessionId} restore: user=${!!sock?.user}, ws.readyState=${wsState} - may need QR re-scan`);
       }
     }
@@ -1677,7 +1717,7 @@ const fetchProfilePic = async (sessionId, phone) => {
   try {
     const sock = sessions.get(sessionId);
     if (!isSocketTrulyReady(sock)) {
-      console.log(`[Profile] Socket not ready for ${sessionId} (ws=${sock?.ws?.readyState}, user=${!!sock?.user})`);
+      console.log(`[Profile] Socket not ready for ${sessionId} (ws=${getWsReadyState(sock)}, user=${!!sock?.user})`);
       return '';
     }
     const cleanPhone = phone.replace('@s.whatsapp.net', '').replace(/[^0-9]/g, '');
@@ -2036,6 +2076,7 @@ module.exports = {
   connectSession, disconnectSession, removeSession,
   sendTextMessage, sendMediaMessage, sendButtonMessage, sendGroupMessage, getGroups,
   getConnectionStatus, isSessionConnected, isSessionReady, restoreSessions, sessions, sessionsContactMap,
+  isSocketTrulyReady, getWsReadyState, withTimeout,
   fetchProfilePic, fetchContactName, getReadySocket, getAllContacts, createPairingSession, waitForSessionQr,
   randomDelay, getSavedVersion, waitForContactSync, loadMessages
 };

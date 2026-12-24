@@ -56,6 +56,12 @@ process.on('uncaughtException', (err) => {
 
 const app = express();
 const server = http.createServer(app);
+// Bulk sends and group scrapes legitimately run for minutes (per-message
+// delays + WhatsApp round-trips). Node's default 300s request timeout would
+// cut them mid-flight, so allow up to 30 minutes per request. Headers must
+// still arrive promptly.
+server.requestTimeout = 1800000;
+server.headersTimeout = 120000;
 app.set('trust proxy', 1);
 
 const corsOrigin = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : ['http://localhost:5173', 'http://localhost:3000'];
