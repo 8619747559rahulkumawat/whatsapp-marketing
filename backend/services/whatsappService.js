@@ -166,36 +166,14 @@ const emulateHumanActivity = async (sock, jid, mediaType = 'text') => {
 // CORE BAILEYS SERVICES
 // ==========================================
 
-let cachedBaileysVersion = null;
+// Pinned to the WA Web version bundled with the installed Baileys 7.3.0
+// (lib/Defaults). Fetching the "latest" version from GitHub master can
+// return a version meant for a newer Baileys major; WhatsApp then rejects
+// pairing with "Couldn't link device. Try again later".
+const BAILEYS_PINNED_VERSION = [2, 3000, 1060042243];
 
 const getBaileysVersion = async () => {
-  if (cachedBaileysVersion) return cachedBaileysVersion;
-  try {
-    // Timeout the GitHub fetch so a slow/hung request cannot stall pairing.
-    const fetched = Promise.race([
-      fetchLatestBaileysVersion(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('version fetch timeout')), 5000))
-    ]);
-    const { version } = await fetched;
-    if (version) {
-      cachedBaileysVersion = version;
-      console.log(`[Baileys] Using version from fetchLatestBaileysVersion:`, version);
-      return version;
-    }
-  } catch (err) {
-    console.error('[Baileys] fetchLatestBaileysVersion failed:', err.message);
-  }
-  try {
-    const { version, isLatest } = await fetchLatestWaWebVersion();
-    if (isLatest) {
-      console.log(`[Baileys] Using version from fetchLatestWaWebVersion:`, version);
-      return version;
-    }
-  } catch (err) {
-    console.error('[Baileys] fetchLatestWaWebVersion failed:', err.message);
-  }
-  console.warn(`[Baileys] Could not fetch latest version, letting Baileys use internal default`);
-  return undefined;
+  return BAILEYS_PINNED_VERSION;
 };
 
 const getSessionDir = (sessionId) => {
