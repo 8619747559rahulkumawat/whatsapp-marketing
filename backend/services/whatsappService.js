@@ -255,6 +255,57 @@ const cleanupSession = async (sessionId) => {
   sessions.delete(sessionId);
 };
 
+// --- Buffer-safe (de)serialization for MongoDB auth state -------------
+// Baileys creds/keys contain Uint8Array key material (noiseKey,
+// signedIdentityKey, signal keys...). Stored as-is in Mongoose Mixed
+// fields, Uint8Arrays/Buffers get mangled into plain indexed objects
+// ({0: 12, 1: 34, ...}) on the round-trip — their `.length` becomes
+// undefined and Baileys throws "Incorrect private key length" on every
+// reconnect, leaving the session stuck right after a successful QR scan.
+// So: tag buffers explicitly on save, and revive every known legacy
+// stored form on load.
+const serializeAuthValue = (value) => {
+  if (value instanceof Uint8Array) {
+    return { __buf: Buffer.from(value).toString('base64') };
+  }
+  if (Array.isArray(value)) return value.map(serializeAuthValue);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const k of Object.keys(value)) out[k] = serializeAuthValue(value[k]);
+    return out;
+  }
+  return value;
+};
+
+const deserializeAuthValue = (value) => {
+  if (value instanceof Uint8Array) return value;
+  if (Array.isArray(value)) return value.map(deserializeAuthValue);
+  if (value && typeof value === 'object') {
+    if (typeof value.__buf === 'string') {
+      return Buffer.from(value.__buf, 'base64');
+    }
+    if (value.type === 'Buffer' && Array.isArray(value.data)) {
+      return Buffer.from(value.data);
+    }
+    const keys = Object.keys(value);
+    if (keys.length > 0
+      && keys.every((k, i) => k === String(i))
+      && keys.every(k => Number.isInteger(value[k]) && value[k] >= 0 && value[k] <= 255)) {
+      return Uint8Array.from(keys.map(k => value[k]));
+    }
+    const out = {};
+    for (const k of keys) out[k] = deserializeAuthValue(value[k]);
+    return out;
+  }
+  return value;
+};
+
+const hasValidKeyMaterial = (creds) => {
+  if (!creds || !creds.noiseKey || creds.noiseKey.private?.length !== 32) return false;
+  if (creds.registered && creds.signedIdentityKey?.private?.length !== 32) return false;
+  return true;
+};
+
 const useMongoDBAuthState = async (sessionId) => {
   const SessionAuth = require('../models/SessionAuth');
   let authDoc = await SessionAuth.findOne({ sessionId });
@@ -262,12 +313,14 @@ const useMongoDBAuthState = async (sessionId) => {
 
   if (authDoc?.keys) {
     for (const [key, value] of authDoc.keys) {
-      keysCache.set(key, value);
+      keysCache.set(key, deserializeAuthValue(value));
     }
   }
 
+  const loadedCreds = authDoc?.creds ? deserializeAuthValue(authDoc.creds) : null;
+
   const state = {
-    creds: authDoc?.creds || initAuthCreds(),
+    creds: loadedCreds || initAuthCreds(),
     keys: {
       get: async (type, ids) => {
         const result = {};
@@ -298,20 +351,35 @@ const useMongoDBAuthState = async (sessionId) => {
     }
   };
 
+  // Guard against previously corrupted auth docs (key material mangled by
+  // the old raw save): if the loaded creds have invalid key material,
+  // reset to a fresh identity so the user gets a new QR instead of an
+  // infinite "Incorrect private key length" reconnect loop.
+  if (authDoc?.creds && !hasValidKeyMaterial(state.creds)) {
+    console.warn(`[Baileys] Session ${sessionId}: stored creds have invalid key material — resetting auth state for fresh QR pairing`);
+    state.creds = initAuthCreds();
+    keysCache.clear();
+    await SessionAuth.updateOne(
+      { sessionId },
+      { $set: { creds: serializeAuthValue(state.creds), keys: {}, updatedAt: new Date() } },
+      { upsert: true }
+    ).catch(err => console.error(`[Baileys] Session ${sessionId}: creds reset save error:`, err.message));
+  }
+
   const sessionDir = getSessionDir(sessionId);
   const credsPath = path.join(sessionDir, 'creds.json');
 
   const saveToMongo = async () => {
     const keysObj = {};
     for (const [key, value] of keysCache) {
-      keysObj[key] = value;
+      keysObj[key] = serializeAuthValue(value);
     }
     try {
       await SessionAuth.updateOne(
         { sessionId },
         {
           $set: {
-            creds: state.creds,
+            creds: serializeAuthValue(state.creds),
             keys: keysObj,
             updatedAt: new Date()
           }
