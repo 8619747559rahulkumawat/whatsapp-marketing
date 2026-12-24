@@ -3,7 +3,10 @@ import axiosRetry from 'axios-retry';
 
 const API = axios.create({
   baseURL: '/api',
-  timeout: 35000
+  timeout: 35000,
+  // Send the httpOnly auth cookie with every request. The JWT is never
+  // stored in localStorage, so XSS cannot steal it.
+  withCredentials: true
 });
 
 axiosRetry(API, {
@@ -14,14 +17,6 @@ axiosRetry(API, {
   }
 });
 
-API.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
 API.interceptors.response.use(
   (response) => response,
   (error) => {
@@ -30,7 +25,6 @@ API.interceptors.response.use(
       const skipEndpoints = ['/messages/poll', '/sessions/status', '/wallet/balance', '/notifications'];
       const isPolling = skipEndpoints.some(e => url.includes(e));
       if (!isPolling) {
-        localStorage.removeItem('token');
         localStorage.removeItem('user');
         if (window.location.pathname !== '/login') {
           window.location.href = '/login';

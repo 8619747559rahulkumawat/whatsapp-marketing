@@ -143,8 +143,27 @@ exports.createStripePaymentIntent = async (req, res) => {
 exports.confirmStripePayment = async (req, res) => {
   try {
     const { paymentIntentId, invoiceId } = req.body;
+    if (!paymentIntentId || !invoiceId) {
+      return res.status(400).json({ success: false, message: 'paymentIntentId and invoiceId are required' });
+    }
     const invoice = await Invoice.findById(invoiceId);
     if (!invoice) return res.status(404).json({ success: false, message: 'Invoice not found' });
+    if (invoice.userId.toString() !== req.user._id.toString() || invoice.tenantId.toString() !== req.tenant._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Invoice does not belong to your account' });
+    }
+    if (invoice.status === 'paid') {
+      return res.status(400).json({ success: false, message: 'Invoice already paid. Credits were already added.' });
+    }
+    // Verify with Stripe server-side; never trust a client-supplied payment id.
+    let stripeOk = false;
+    try {
+      stripeOk = await billingService.verifyStripePayment(paymentIntentId, invoice.amount);
+    } catch (err) {
+      return res.status(400).json({ success: false, message: 'Stripe verification failed: ' + err.message });
+    }
+    if (!stripeOk) {
+      return res.status(400).json({ success: false, message: 'Stripe payment verification failed' });
+    }
     const rate = await billingService.getCreditRate();
     const credits = Math.floor(invoice.amount / rate);
     const result = await billingService.processCreditPurchase({
@@ -265,37 +284,105 @@ exports.getCreditRate = async (req, res) => {
   }
 };
 
+/**
+ * UPI QR payments cannot be verified automatically (no gateway callback).
+ * SECURITY FIX: previously any client could send a fake transaction id and
+ * get credits instantly. Now the payment is recorded as PENDING and credits
+ * are added only after an admin approves it (see approveUpiPayment).
+ */
 exports.verifyUpiPayment = async (req, res) => {
   try {
     const { upiTransactionId, amount, planId } = req.body;
     if (!upiTransactionId || !amount) {
       return res.status(400).json({ success: false, message: 'UPI transaction ID and amount required' });
     }
+    const amt = Number(amount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid amount' });
+    }
+    // Reject duplicate submissions of the same UPI transaction id.
+    const duplicate = await Invoice.findOne({ paymentId: String(upiTransactionId), paymentMethod: 'upi_qr', status: { $in: ['sent', 'paid'] } });
+    if (duplicate) {
+      return res.status(400).json({ success: false, message: 'This UPI transaction was already submitted' });
+    }
     const rate = await billingService.getCreditRate();
-    const credits = Math.floor(amount / rate);
+    const credits = Math.floor(amt / rate);
     const invoice = await billingService.createInvoice({
       tenantId: req.tenant._id,
       userId: req.user._id,
-      amount,
+      amount: amt,
       currency: 'INR',
-      items: [{ description: `${credits} Credits via UPI QR`, quantity: 1, unitPrice: amount, total: amount }],
+      items: [{ description: `${credits} Credits via UPI QR (pending review)`, quantity: 1, unitPrice: amt, total: amt }],
       planId: planId || null
     });
     await Invoice.findByIdAndUpdate(invoice._id, {
-      status: 'paid',
+      status: 'sent', // pending admin review
       paymentMethod: 'upi_qr',
-      paymentId: upiTransactionId,
-      paidAt: new Date()
+      paymentId: String(upiTransactionId)
     });
+    res.status(202).json({
+      success: true,
+      message: 'UPI payment submitted. Credits will be added after admin verification.',
+      invoiceId: invoice._id,
+      invoiceNumber: invoice.invoiceNumber,
+      credits,
+      status: 'pending_review'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
+  }
+};
+
+/** Admin: list UPI payments awaiting review. */
+exports.getPendingUpiPayments = async (req, res) => {
+  try {
+    const invoices = await Invoice.find({ paymentMethod: 'upi_qr', status: 'sent' })
+      .populate('userId', 'name email')
+      .sort({ createdAt: -1 })
+      .limit(100);
+    res.json({ success: true, invoices });
+  } catch (err) {
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
+  }
+};
+
+/** Admin: approve a pending UPI payment and add credits. */
+exports.approveUpiPayment = async (req, res) => {
+  try {
+    const invoice = await Invoice.findById(req.params.id);
+    if (!invoice) return res.status(404).json({ success: false, message: 'Invoice not found' });
+    if (req.user.role !== 'super_admin' && req.tenant?._id && String(invoice.tenantId) !== String(req.tenant._id)) {
+      return res.status(403).json({ success: false, message: 'Invoice does not belong to your account' });
+    }
+    if (invoice.paymentMethod !== 'upi_qr' || invoice.status !== 'sent') {
+      return res.status(400).json({ success: false, message: 'Invoice is not a pending UPI payment' });
+    }
+    const rate = await billingService.getCreditRate();
+    const credits = Math.floor(invoice.amount / rate);
     const result = await billingService.processCreditPurchase({
-      userId: req.user._id,
-      amount,
+      userId: invoice.userId,
+      amount: invoice.amount,
       credits,
       paymentMethod: 'upi_qr',
-      paymentId: upiTransactionId,
+      paymentId: invoice.paymentId,
       invoiceId: invoice._id
     });
-    res.json({ success: true, message: 'Payment verified! Credits added.', ...result });
+    res.json({ success: true, message: 'UPI payment approved. Credits added.', ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
+  }
+};
+
+/** Admin: reject a pending UPI payment. */
+exports.rejectUpiPayment = async (req, res) => {
+  try {
+    const invoice = await Invoice.findById(req.params.id);
+    if (!invoice) return res.status(404).json({ success: false, message: 'Invoice not found' });
+    if (invoice.paymentMethod !== 'upi_qr' || invoice.status !== 'sent') {
+      return res.status(400).json({ success: false, message: 'Invoice is not a pending UPI payment' });
+    }
+    await Invoice.findByIdAndUpdate(invoice._id, { status: 'cancelled' });
+    res.json({ success: true, message: 'UPI payment rejected' });
   } catch (err) {
     res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
   }

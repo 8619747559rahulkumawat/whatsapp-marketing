@@ -19,8 +19,20 @@ export default function Register() {
       setError('Passwords do not match');
       return;
     }
-    if (form.password.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (form.password.length < 8) {
+      setError('Password must be at least 8 characters');
+      return;
+    }
+    if (!/[A-Z]/.test(form.password)) {
+      setError('Password must contain an uppercase letter');
+      return;
+    }
+    if (!/[a-z]/.test(form.password)) {
+      setError('Password must contain a lowercase letter');
+      return;
+    }
+    if (!/[0-9]/.test(form.password)) {
+      setError('Password must contain a number');
       return;
     }
     setLoading(true);

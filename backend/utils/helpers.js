@@ -48,6 +48,8 @@ const calculatePagination = (page = 1, limit = 20) => {
   return { skip: (p - 1) * l, limit: l, page: p };
 };
 
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const buildFilterFromQuery = (query, allowedFields = []) => {
   const filter = {};
   for (const [key, value] of Object.entries(query)) {
@@ -55,8 +57,10 @@ const buildFilterFromQuery = (query, allowedFields = []) => {
       if (typeof value === 'string' && value.includes(',')) {
         filter[key] = { $in: value.split(',') };
       } else if (key === 'search') {
+        // Escape user input so it is matched literally, not as a regex pattern.
+        const safe = escapeRegex(value);
         filter.$or = allowedFields.filter(f => f !== 'search').map(f => ({
-          [f]: { $regex: value, $options: 'i' }
+          [f]: { $regex: safe, $options: 'i' }
         }));
       } else {
         filter[key] = value;
@@ -80,5 +84,6 @@ module.exports = {
   stripToDigits,
   calculatePagination,
   buildFilterFromQuery,
-  calculateCreditsNeeded
+  calculateCreditsNeeded,
+  escapeRegex
 };

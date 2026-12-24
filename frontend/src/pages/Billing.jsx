@@ -97,12 +97,11 @@ export default function Billing() {
         planId: matchedPlan?._id || null
       });
       if (data.success) {
-        alert(`Payment verified! ${data.credits} credits added.${matchedPlan ? ` Upgraded to ${matchedPlan.name} plan!` : ''}`);
-        if (matchedPlan) setCurrentPlan(matchedPlan.name.toLowerCase());
+        // UPI payments need admin verification before credits are added.
+        alert(data.message || `Payment submitted! ${data.credits} credits will be added after admin verification.`);
         setUpiRef('');
         setUpiAmount('');
         fetchInvoices();
-        fetchCurrentPlan();
       }
     } catch (err) {
       alert(err.response?.data?.message || 'Verification failed');

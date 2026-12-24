@@ -11,3 +11,7 @@ fullstack-todo/frontend/node_modules/
 *.log
 *.err
 backend/*.txt
+
+# Encryption key file (auto-generated fallback when EMAIL_ENCRYPTION_KEY is unset)
+backend/.encryption-key
+.encryption-key

@@ -5,7 +5,8 @@ const Contact = require('../models/Contact');
 const User = require('../models/User');
 const whatsappService = require('../services/whatsappService');
 const whatsappCloudService = require('../services/whatsappCloudService');
-const { formatPhoneNumber } = require('../utils/helpers');
+const { formatPhoneNumber, calculateCreditsNeeded } = require('../utils/helpers');
+const { deductCredits, refundCredits } = require('../utils/credits');
 
 exports.sendMessage = async (req, res) => {
   try {
@@ -16,13 +17,25 @@ exports.sendMessage = async (req, res) => {
     const phone = formatPhoneNumber(to);
     console.log(`[MessageController] sendMessage: sessionId=${sessionId}, to=${phone}, type=${messageType || 'text'}`);
 
+    // Charge credits atomically before sending; refund if the send fails.
+    const cost = calculateCreditsNeeded(1, buttons && buttons.length > 0 ? 'button' : (messageType || 'text'));
+    const charge = await deductCredits(req.user._id, cost, `Single message to ${phone}`);
+    if (!charge.ok) {
+      return res.status(402).json({ success: false, message: charge.reason || 'Insufficient credits', code: 'INSUFFICIENT_CREDITS', balance: charge.balance });
+    }
+
     let result;
-    if (buttons && buttons.length > 0) {
-      result = await whatsappService.sendButtonMessage(sessionId, phone, message, buttons);
-    } else if (mediaUrl && messageType !== 'text') {
-      result = await whatsappService.sendMediaMessage(sessionId, phone, mediaUrl, messageType, message);
-    } else {
-      result = await whatsappService.sendTextMessage(sessionId, phone, message);
+    try {
+      if (buttons && buttons.length > 0) {
+        result = await whatsappService.sendButtonMessage(sessionId, phone, message, buttons);
+      } else if (mediaUrl && messageType !== 'text') {
+        result = await whatsappService.sendMediaMessage(sessionId, phone, mediaUrl, messageType, message);
+      } else {
+        result = await whatsappService.sendTextMessage(sessionId, phone, message);
+      }
+    } catch (sendErr) {
+      await refundCredits(req.user._id, charge.deducted || 0, `Refund: failed single message to ${phone}`);
+      throw sendErr;
     }
     const waId = typeof result === 'object' && result ? (result.id || '') : '';
     const recipJid = typeof result === 'object' && result ? (result.remoteJid || '') : '';
@@ -78,6 +91,14 @@ exports.sendBulk = async (req, res) => {
       const ready = whatsappService.isSessionConnected(sessionId);
       if (!ready) {
         return res.status(400).json({ success: false, message: 'WhatsApp session is not connected. Please scan QR code first.' });
+      }
+
+      // Charge upfront for the whole batch; refund failed/skipped at the end.
+      const perMsgCost = calculateCreditsNeeded(1, buttons && buttons.length > 0 ? 'button' : (mediaUrl && messageType !== 'text' ? 'media' : 'text'));
+      const totalCost = perMsgCost * contacts.length;
+      const charge = await deductCredits(req.user._id, totalCost, `Bulk send to ${contacts.length} contact(s)`);
+      if (!charge.ok) {
+        return res.status(402).json({ success: false, message: charge.reason || 'Insufficient credits', code: 'INSUFFICIENT_CREDITS', balance: charge.balance, needed: totalCost });
       }
 
       console.log(`[MessageController] sendBulk START: ${contacts.length} contacts, delay=${safeDelay}ms`);
@@ -153,11 +174,14 @@ exports.sendBulk = async (req, res) => {
         }
       }
 
+      const sent = results.filter(r => r.status === 'sent').length;
+      const failed = results.filter(r => r.status === 'failed').length;
+      const skipped = results.filter(r => r.status === 'skipped').length;
+      // Refund credits for messages that did not go through.
+      await refundCredits(req.user._id, (failed + skipped) * perMsgCost, `Refund: ${failed + skipped} failed/skipped bulk message(s)`);
       if (req.user.role !== 'admin') {
         results.forEach(r => { r.phone = '[Private]'; });
       }
-      const sent = results.filter(r => r.status === 'sent').length;
-      const failed = results.filter(r => r.status === 'failed').length;
       console.log(`[MessageController] sendBulk DONE: sent=${sent}, failed=${failed}, total=${contacts.length}`);
       if (io) {
         io.to('admin_room').emit('bulk:completed', { sent, failed, total: contacts.length });
@@ -215,6 +239,12 @@ exports.sendBulkWithImage = async (req, res) => {
       const ready = whatsappService.isSessionConnected(sessionId);
       if (!ready) {
         return res.status(400).json({ success: false, message: 'WhatsApp session is not connected. Please scan QR code first.' });
+      }
+
+      const perMsgCost = mediaUrl ? 2 : 1;
+      const charge = await deductCredits(req.user._id, perMsgCost * contacts.length, `Bulk image send to ${contacts.length} contact(s)`);
+      if (!charge.ok) {
+        return res.status(402).json({ success: false, message: charge.reason || 'Insufficient credits', code: 'INSUFFICIENT_CREDITS', balance: charge.balance, needed: perMsgCost * contacts.length });
       }
 
       const sendOne = async (contact) => {
@@ -296,9 +326,8 @@ exports.sendBulkWithImage = async (req, res) => {
 exports.getMessages = async (req, res) => {
   try {
     const filter = req.user.role === 'admin' ? {} : { userId: req.user._id };
-    console.log(`getMessages: user role=${req.user.role}, userId=${req.user._id}, filter=${JSON.stringify(filter)}`);
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 50;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
     const messages = await Message.find(filter)
       .populate('campaignId', 'name')
       .sort({ createdAt: -1 })
@@ -370,6 +399,13 @@ exports.sendCloudTemplateBatch = async (req, res) => {
       return res.status(400).json({ success: false, message: 'templateName is required' });
     }
 
+    // Cloud API sends cost credits too — check balance before starting the job.
+    const { checkBalance } = require('../utils/credits');
+    const balance = await checkBalance(req.user._id, contacts.length);
+    if (!balance.ok) {
+      return res.status(402).json({ success: false, message: balance.reason || 'Insufficient credits', code: 'INSUFFICIENT_CREDITS', balance: balance.balance, needed: contacts.length });
+    }
+
     const job = whatsappCloudService.startTemplateBatch({
       user: req.user,
       tenantId: req.tenant?._id || req.user.tenantId,
@@ -418,8 +454,15 @@ exports.cancelCloudBatch = async (req, res) => {
 
 exports.updateMessageStatus = async (req, res) => {
   try {
-    const msg = await Message.findByIdAndUpdate(
-      req.params.id,
+    const ALLOWED_STATUSES = ['sent', 'delivered', 'read', 'failed'];
+    if (!ALLOWED_STATUSES.includes(req.body.status)) {
+      return res.status(400).json({ success: false, message: 'Invalid status' });
+    }
+    const filter = req.user.role === 'admin' || req.user.role === 'super_admin'
+      ? { _id: req.params.id }
+      : { _id: req.params.id, userId: req.user._id };
+    const msg = await Message.findOneAndUpdate(
+      filter,
       { status: req.body.status, deliveredAt: req.body.status === 'delivered' ? new Date() : undefined },
       { new: true }
     );

@@ -6,7 +6,8 @@ const Compliance = require('../models/Compliance');
 const whatsappService = require('./whatsappService');
 const automationService = require('./automationService');
 const intentService = require('./intentService');
-const { formatPhoneNumber } = require('../utils/helpers');
+const { formatPhoneNumber, calculateCreditsNeeded } = require('../utils/helpers');
+const { deductCredits } = require('../utils/credits');
 
 const runningCampaigns = new Map();
 const DEFAULT_MIN_DELAY_SECONDS = parseInt(process.env.CAMPAIGN_MIN_DELAY_SECONDS || '20', 10);
@@ -293,6 +294,23 @@ const sendBulkMessages = async (campaign, contacts, io) => {
     }
 
     const { contact, phone } = audience.eligible[i];
+    // Charge per message; stop the campaign cleanly when credits run out.
+    const perMsgCost = calculateCreditsNeeded(1, campaign.buttons && campaign.buttons.length > 0 ? 'button' : (campaign.messageType || 'text'));
+    const charge = await deductCredits(campaign.userId, perMsgCost, `Campaign message to ${phone}`);
+    if (!charge.ok) {
+      campaign.status = 'paused';
+      campaign.pendingCount = audience.eligible.length - i;
+      campaign.safetySummary = withSafetyNote(
+        campaign,
+        'Paused: insufficient credits. Top up credits and resume.',
+        { capped: true }
+      );
+      await campaign.save();
+      if (io) {
+        io.to(`campaign_${campaign._id}`).emit('campaign:paused', { campaignId: campaign._id, reason: 'insufficient_credits' });
+      }
+      return { status: 'paused', reason: 'insufficient_credits' };
+    }
     try {
       const message = personalizeMessage(campaign, contact, phone);
 

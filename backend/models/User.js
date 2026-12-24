@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
@@ -13,6 +14,7 @@ const userSchema = new mongoose.Schema({
   credits: { type: Number, default: 0 },
   totalCreditsUsed: { type: Number, default: 0 },
   isActive: { type: Boolean, default: true },
+  mustChangePassword: { type: Boolean, default: false },
   avatar: { type: String, default: '' },
   apiKey: { type: String, unique: true, sparse: true },
   settings: {
@@ -23,6 +25,14 @@ const userSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 userSchema.pre('save', async function (next) {
+  // Legacy apiKey is no longer used for auth; store only its SHA-256 hash
+  // so a DB leak does not expose usable keys. (toJSON also strips it.)
+  if (this.isModified('apiKey') && this.apiKey) {
+    const looksHashed = /^[a-f0-9]{64}$/.test(this.apiKey);
+    if (!looksHashed) {
+      this.apiKey = crypto.createHash('sha256').update(String(this.apiKey)).digest('hex');
+    }
+  }
   if (!this.isModified('password')) return next();
   this.password = await bcrypt.hash(this.password, 12);
   next();
@@ -35,6 +45,7 @@ userSchema.methods.comparePassword = async function (candidatePassword) {
 userSchema.methods.toJSON = function () {
   const obj = this.toObject();
   delete obj.password;
+  delete obj.apiKey;
   return obj;
 };
 
