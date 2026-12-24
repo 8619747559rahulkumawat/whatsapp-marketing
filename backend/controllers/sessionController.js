@@ -37,7 +37,9 @@ exports.getSessions = async (req, res) => {
       const sanitizedSessions = sessions.map(session => {
         const sessionObj = session.toObject ? session.toObject() : { ...session };
         
-        if (sessionObj.userId && sessionObj.userId._id && sessionObj.userId._id.toString() !== req.user._id.toString()) {
+        // Super admins can see/control every session (including QR codes);
+        // tenant admins only see QR codes for their own sessions.
+        if (req.user.role !== 'super_admin' && sessionObj.userId && sessionObj.userId._id && sessionObj.userId._id.toString() !== req.user._id.toString()) {
           sessionObj.qrCode = null;
           sessionObj.qr = null;
           sessionObj.batteryLevel = null;
