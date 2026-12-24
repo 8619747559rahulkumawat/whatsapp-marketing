@@ -51,7 +51,7 @@ export default function GroupScraper() {
     if (scraping) return;
     setScraping(true);
     try {
-      await API.post('/contacts/groups/scrape', form);
+      await API.post('/contacts/groups/scrape', form, { timeout: 120000 });
       addToast('Group scraped successfully', 'success');
       setShowScrapeModal(false);
       setForm({ groupJid: '', groupName: '', sessionId: '' });
@@ -144,7 +144,7 @@ export default function GroupScraper() {
     if (!sessionId) return;
     setFetchingGroups(true);
     try {
-      const { data } = await API.get(`/sessions/${sessionId}/groups`);
+      const { data } = await API.get(`/sessions/${sessionId}/groups`, { timeout: 120000 });
       if (data.success) {
         setAvailableGroups(data.groups || []);
         if (!data.groups?.length) addToast('No WhatsApp groups found on this account', 'warning');
@@ -232,7 +232,7 @@ export default function GroupScraper() {
     if (!form.sessionId) return;
     setScrapingAll(true);
     try {
-      const { data } = await API.post('/contacts/groups/scrape-all', { sessionId: form.sessionId });
+      const { data } = await API.post('/contacts/groups/scrape-all', { sessionId: form.sessionId }, { timeout: 300000 });
       if (data.success) {
         addToast(data.message, 'success');
         setShowScrapeModal(false);
@@ -266,7 +266,7 @@ export default function GroupScraper() {
         groupJid: msgForm.groupJid,
         sessionId: msgForm.sessionId,
         limit: msgForm.limit
-      });
+      }, { timeout: 180000 });
       if (data.success) {
         setMessages(data.messages || []);
         if (!data.messages?.length) addToast('No messages found in this group', 'warning');

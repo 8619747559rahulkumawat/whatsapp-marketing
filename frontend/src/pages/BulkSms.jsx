@@ -75,18 +75,18 @@ export default function BulkSms() {
 
    const fetchSessions = async () => {
      try {
+       // Trust GET /sessions status directly (same source the WhatsApp
+       // Sessions page uses, synced from the live socket on the server).
+       // The old code re-asked /sessions/:id/status per session and let
+       // that answer overwrite "connected" with "connecting", so this
+       // dropdown always looked empty even while WhatsApp was connected.
        const { data } = await API.get('/sessions');
        if (data.success) {
-         const live = [];
-         for (const s of data.sessions) {
-           try {
-             const sr = await API.get(`/sessions/${s.sessionId}/status`);
-             live.push({ ...s, status: sr.data.status || s.status });
-           } catch {
-             live.push(s);
-           }
-         }
-         setSessions(live);
+         const list = data.sessions || [];
+         setSessions(list);
+         // Auto-select the first connected session so the user does not
+         // have to touch the dropdown when exactly one account is linked.
+         setSessionId(prev => prev || list.find(s => s.status === 'connected')?.sessionId || '');
        } else {
          console.error('Failed to fetch sessions:', data.message || 'Unknown error');
        }
@@ -145,6 +145,11 @@ export default function BulkSms() {
     setResults([]);
     setProgress({ total: parsed.length, sent: 0, failed: 0 });
 
+    // The bulk endpoints process the whole batch before responding, so the
+    // default 35s axios timeout kills the UI on any real batch. Size the
+    // timeout to the batch: per-message delay + slack, min 2 min.
+    const bulkTimeout = Math.min(1800000, Math.max(120000, parsed.length * (delay + 4000) + 60000));
+
     const nameByPhoneLocal = new Map(savedContacts.map(c => [String(c.phone || '').replace(/[^0-9]/g, '').slice(-10), c.name || '']));
     const contacts = parsed.map(p => ({ phone: p, name: nameByPhoneLocal.get(p.replace(/[^0-9]/g, '').slice(-10)) || '' }));
 
@@ -160,7 +165,7 @@ export default function BulkSms() {
         formData.append('message', message);
         formData.append('delay', delay.toString());
 
-        const { data } = await API.post('/messages/bulk-with-image', formData);
+        const { data } = await API.post('/messages/bulk-with-image', formData, { timeout: bulkTimeout });
 
         if (data.results) {
           setResults(data.results);
@@ -171,7 +176,7 @@ export default function BulkSms() {
           }
         }
       } else {
-        const { data } = await API.post('/messages/bulk', payload);
+        const { data } = await API.post('/messages/bulk', payload, { timeout: bulkTimeout });
 
         if (data.results) {
           setResults(data.results);
