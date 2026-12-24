@@ -96,13 +96,26 @@ const normalizeContactExportRows = (rows = [], { requireName = false } = {}) => 
       if (row.group && !String(existing.group || '').split('; ').includes(row.group)) {
         existing.group = existing.group ? `${existing.group}; ${row.group}` : row.group;
       }
+      const rowSource = cleanContactName(row.source || row.group || row.Group);
+      if (rowSource && !String(existing.source || '').split('; ').includes(rowSource)) {
+        existing.source = existing.source ? `${existing.source}; ${rowSource}` : rowSource;
+      }
+      if (!existing.dateAdded && (row.dateAdded || row.createdAt || row.scrapedAt)) {
+        existing.dateAdded = row.dateAdded || row.createdAt || row.scrapedAt;
+      }
       continue;
     }
 
+    const rawDigits = String(row.phone || row.Phone || row.jid || '').split('@')[0].replace(/[^0-9]/g, '');
     byPhone.set(phone, {
       name: finalName,
       phone,
-      group: cleanContactName(row.group || row.Group) || 'WhatsApp Contacts'
+      // Country code: explicit prefix when the source carried >10 digits,
+      // otherwise default to +91 (numbers are stored as 10-digit local).
+      countryCode: rawDigits.length > 10 ? '+' + rawDigits.slice(0, rawDigits.length - 10) : '+91',
+      source: cleanContactName(row.source || row.group || row.Group) || 'WhatsApp Contacts',
+      group: cleanContactName(row.group || row.Group) || 'WhatsApp Contacts',
+      dateAdded: row.dateAdded || row.createdAt || row.scrapedAt || ''
     });
   }
 
@@ -125,12 +138,18 @@ const normalizeContactExportRows = (rows = [], { requireName = false } = {}) => 
 };
 
 const toCsv = (rows) => {
-  const headers = ['Name', 'Phone Number'];
-  const keys = ['name', 'phone'];
+  const headers = ['Serial Number', 'Contact Name', 'Phone Number', 'Country Code', 'Source', 'Date Added'];
   const lines = [headers.map(escapeCsvValue).join(',')];
-  for (const row of rows) {
-    lines.push(keys.map((key) => escapeCsvValue(row[key] ?? '')).join(','));
-  }
+  rows.forEach((row, idx) => {
+    lines.push([
+      escapeCsvValue(idx + 1),
+      escapeCsvValue(row.name ?? ''),
+      escapeCsvValue(row.phone ?? ''),
+      escapeCsvValue(row.countryCode || '+91'),
+      escapeCsvValue(row.source || row.group || 'WhatsApp Contacts'),
+      escapeCsvValue(row.dateAdded ? String(row.dateAdded).slice(0, 10) : '')
+    ].join(','));
+  });
   return '\uFEFF' + lines.join('\n');
 };
 
@@ -173,6 +192,8 @@ const buildGroupScrapeRows = (scrapes = [], contacts = []) => {
         name: (savedContact?.name || member.name || '').trim(),
         phone,
         group: groupName,
+        source: groupName || 'Group Scrape',
+        dateAdded: scrape.createdAt || savedContact?.createdAt || ''
       });
     }
   }
@@ -200,13 +221,23 @@ const sendContactExport = async (res, rows, { format = 'xlsx', filenameBase = 'c
   res.setHeader('Content-Type', getExportContentType(normalizedFormat));
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
 
+  const finalRows = exportRows.map((r, i) => ({
+    serialNumber: i + 1,
+    name: r.name || 'Unknown',
+    phone: r.phone,
+    countryCode: r.countryCode || '+91',
+    source: r.source || r.group || 'WhatsApp Contacts',
+    dateAdded: r.dateAdded ? new Date(r.dateAdded).toISOString().slice(0, 10) : '',
+    group: r.group || ''
+  }));
+
   try {
     if (normalizedFormat === 'json') {
-      return res.send(JSON.stringify({ success: true, ...stats, contacts: exportRows }, null, 2));
+      return res.send(JSON.stringify({ success: true, ...stats, contacts: finalRows }, null, 2));
     }
 
     if (normalizedFormat === 'csv') {
-      return res.send(toCsv(exportRows));
+      return res.send(toCsv(finalRows));
     }
 
     const wb = new ExcelJS.Workbook();
@@ -227,11 +258,15 @@ const sendContactExport = async (res, rows, { format = 'xlsx', filenameBase = 'c
     summarySheet.addRow({ metric: 'Generated At', value: new Date().toISOString() });
 
     ws.columns = [
-      { header: 'Name', key: 'name', width: 30 },
-      { header: 'Phone Number', key: 'phone', width: 20 }
+      { header: 'Serial Number', key: 'serialNumber', width: 14 },
+      { header: 'Contact Name', key: 'name', width: 30 },
+      { header: 'Phone Number', key: 'phone', width: 20 },
+      { header: 'Country Code', key: 'countryCode', width: 14 },
+      { header: 'Source', key: 'source', width: 24 },
+      { header: 'Date Added', key: 'dateAdded', width: 14 }
     ];
     ws.getRow(1).font = { bold: true };
-    ws.addRows(exportRows);
+    ws.addRows(finalRows);
 
     await wb.xlsx.write(res);
     return res.end();

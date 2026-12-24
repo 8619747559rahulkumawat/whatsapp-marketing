@@ -17,6 +17,8 @@ export default function Contacts() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [selected, setSelected] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [exportMsg, setExportMsg] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -33,7 +35,7 @@ export default function Contacts() {
         API.get(`/contacts?page=${page}&limit=20&search=${search}`),
         API.get('/contacts/groups')
       ]);
-      if (contRes.data.success) { setContacts(contRes.data.contacts); setTotalPages(contRes.data.pagination.pages); }
+      if (contRes.data.success) { setContacts(contRes.data.contacts); setTotalPages(contRes.data.pagination.pages); setTotalCount(contRes.data.pagination.total || 0); }
       if (grpRes.data.success) setGroups(grpRes.data.groups);
     } catch { console.error("API Error"); } finally { setLoading(false); }
   };
@@ -66,10 +68,12 @@ export default function Contacts() {
     e.target.value = '';
   };
 
-  const handleExport = async () => {
+  const handleExport = async (selectedOnly = false) => {
     try {
+      const params = { format: 'xlsx' };
+      if (selectedOnly && selected.length > 0) params.ids = selected.join(',');
       const response = await API.get('/contacts/export', {
-        params: { format: 'xlsx' },
+        params,
         responseType: 'blob'
       });
       const data = response.data;
@@ -84,14 +88,18 @@ export default function Contacts() {
         throw new Error('No contacts to export');
       }
 
+      const today = new Date().toISOString().slice(0, 10);
+      const filename = `WhatsApp_Contacts_${today}.xlsx`;
       const url = window.URL.createObjectURL(data);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'contacts.xlsx';
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
+      setExportMsg(`✅ Export downloaded — ${selectedOnly ? selected.length : totalCount} contact(s) saved as ${filename}`);
+      setTimeout(() => setExportMsg(''), 6000);
     } catch (err) { 
       console.error(err);
       alert('Export failed: ' + (err.message || 'Unknown error'));
@@ -129,7 +137,7 @@ export default function Contacts() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-white">Contacts</h1>
-          <p className="text-gray-400 text-xs sm:text-sm mt-1">Manage your contact list and groups</p>
+          <p className="text-gray-400 text-xs sm:text-sm mt-1">Manage your contact list and groups{totalCount > 0 && <> · <span className="text-purple-300 font-medium">{totalCount.toLocaleString('en-IN')} total contacts</span></>}</p>
         </div>
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
           <div className="relative flex-1 sm:flex-none min-w-[140px] sm:min-w-0">
@@ -138,13 +146,17 @@ export default function Contacts() {
           </div>
           <label className="btn-primary px-3 sm:px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2 cursor-pointer">
             <HiOutlineUpload size={14} /> <span className="hidden sm:inline">Import</span>
-            <input type="file" accept=".csv" onChange={handleImport} className="hidden" />
+            <input type="file" accept=".csv,.xlsx" onChange={handleImport} className="hidden" />
           </label>
-          <button onClick={handleExport} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><HiOutlineDownload size={14} /> <span className="hidden sm:inline">Export</span></button>
+          <button onClick={() => handleExport(false)} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><HiOutlineDownload size={14} /> <span className="hidden sm:inline">Export</span></button>
           <button onClick={() => setShowGroupModal(true)} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><FaTag size={14} /> <span className="hidden sm:inline">Groups</span></button>
           <button onClick={() => setShowModal(true)} className="btn-primary px-3 sm:px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2"><HiOutlinePlus size={14} /> <span className="hidden sm:inline">Add</span></button>
         </div>
       </div>
+
+      {exportMsg && (
+        <div className="p-3 rounded-xl bg-green-500/10 border border-green-500/20 text-green-400 text-sm">{exportMsg}</div>
+      )}
 
       <div className="glass-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -191,6 +203,7 @@ export default function Contacts() {
       {selected.length > 0 && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900 border border-white/10 rounded-2xl px-5 py-3 flex items-center gap-4 shadow-2xl backdrop-blur-xl">
           <span className="text-white text-sm">{selected.length} selected</span>
+          <button onClick={() => handleExport(true)} className="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium transition-all">Export Selected</button>
           <button onClick={handleBulkDelete} className="px-4 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-medium transition-all">Delete Selected</button>
           <button onClick={() => setSelected([])} className="text-gray-400 hover:text-white text-sm transition-all">Cancel</button>
         </div>

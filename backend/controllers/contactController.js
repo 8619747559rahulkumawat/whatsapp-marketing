@@ -145,17 +145,57 @@ exports.deleteContact = async (req, res) => {
 exports.importContacts = async (req, res) => {
   try {
     if (!req.file) {
-      return res.status(400).json({ success: false, message: 'CSV file required' });
+      return res.status(400).json({ success: false, message: 'CSV or Excel file required' });
     }
     const results = [];
-    const stream = Readable.from(req.file.buffer.toString());
-    await new Promise((resolve, reject) => {
-      stream
-        .pipe(csv())
-        .on('data', (data) => results.push(data))
-        .on('end', resolve)
-        .on('error', reject);
-    });
+    const isExcel = /xlsx|xls|spreadsheetml|ms-excel/i.test(`${req.file.originalname || ''} ${req.file.mimetype || ''}`);
+    if (isExcel) {
+      const ExcelJS = require('exceljs');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(req.file.buffer);
+      const ws = wb.worksheets[0];
+      if (ws) {
+        let headerMap = null;
+        ws.eachRow({ includeEmpty: false }, (row) => {
+          const values = row.values; // 1-indexed (values[0] is undefined)
+          const cells = Array.from({ length: ws.columnCount }, (_, i) => {
+            const v = values[i + 1];
+            return v && typeof v === 'object' && v.text != null ? String(v.text).trim() : (v == null ? '' : String(v).trim());
+          });
+          if (!headerMap) {
+            const lower = cells.map(h => String(h).trim().toLowerCase());
+            const findIdx = (...names) => lower.findIndex(h => names.includes(h));
+            const nameIdx = findIdx('name', 'contact name', 'full_name', 'full name');
+            const phoneIdx = findIdx('phone', 'phone number', 'mobile', 'mobile_number', 'number');
+            const emailIdx = findIdx('email', 'email address');
+            headerMap = {
+              name: nameIdx >= 0 ? nameIdx : 0,
+              phone: phoneIdx >= 0 ? phoneIdx : 1,
+              email: emailIdx >= 0 ? emailIdx : 2
+            };
+            if (phoneIdx < 0 && nameIdx < 0) {
+              // No recognizable headers — treat the first row as data
+              results.push({ name: cells[0] || '', phone: cells[1] || '', email: cells[2] || '' });
+            }
+            return;
+          }
+          results.push({
+            name: cells[headerMap.name] || '',
+            phone: cells[headerMap.phone] || '',
+            email: cells[headerMap.email] || ''
+          });
+        });
+      }
+    } else {
+      const stream = Readable.from(req.file.buffer.toString());
+      await new Promise((resolve, reject) => {
+        stream
+          .pipe(csv())
+          .on('data', (data) => results.push(data))
+          .on('end', resolve)
+          .on('error', reject);
+      });
+    }
     let imported = 0;
     let skipped = 0;
     for (const row of results) {
@@ -188,6 +228,17 @@ exports.exportContacts = async (req, res) => {
     const format = normalizeExportFormat(req.query.format || req.params.format);
     const isAdminUser = ['admin', 'super_admin'].includes(req.user.role);
     const filter = isAdminUser ? {} : { userId: req.user._id };
+
+    // Optional selected-contacts export: ?ids=<mongoId,mongoId,...>
+    const rawIds = String(req.query.ids || '').trim();
+    if (rawIds) {
+      const ids = rawIds.split(',').map(s => s.trim()).filter(s => mongoose.Types.ObjectId.isValid(s));
+      if (!ids.length) {
+        return res.status(400).json({ success: false, message: 'No valid contact ids provided for selected export' });
+      }
+      filter._id = { $in: ids };
+    }
+
     const contacts = await Contact.find(filter).lean();
     
     if (!contacts.length) {
@@ -197,8 +248,10 @@ exports.exportContacts = async (req, res) => {
     const rows = contacts.map(c => ({
       name: c.name || '',
       phone: c.phone || '',
-      address: c.address || c.city || '',
+      source: c.source || 'CRM Contacts',
       group: 'CRM Contacts',
+      dateAdded: c.createdAt || '',
+      address: c.address || c.city || '',
       admin: '-',
       sessionId: '',
       groupJid: '',
@@ -207,7 +260,7 @@ exports.exportContacts = async (req, res) => {
 
     await sendContactExport(res, rows, {
       format,
-      filenameBase: 'crm-contacts'
+      filenameBase: `WhatsApp_Contacts_${new Date().toISOString().slice(0, 10)}`
     });
   } catch (err) {
     console.error('[ExportContacts] CRM export error:', err.message);
@@ -405,6 +458,10 @@ exports.startGroupScrape = async (req, res) => {
       console.log(`[GroupScrape] Could not fetch metadata for ${groupJid}, saving without participants:`, err.message);
     }
 
+    // Dedupe by resolved phone (fallback jid) — the same person can appear
+    // under both PN and LID participant entries.
+    participants = Array.from(new Map(participants.map(p => [p.phone || p.jid, p])).values());
+
     const scrape = await GroupScrape.create({
       tenantId: req.tenant?._id || req.user?.tenantId,
       userId: req.user._id,
@@ -544,7 +601,16 @@ exports.exportGroupScrape = async (req, res) => {
 
     if (!scrape) return res.status(404).json({ success: false, message: 'Scrape not found' });
 
-    const participants = scrape.participants || [];
+    let participants = scrape.participants || [];
+    // Optional selected-members export: ?phones=<10digit,10digit,...>
+    const rawPhones = String(req.query.phones || '').trim();
+    if (rawPhones) {
+      const wanted = new Set(rawPhones.split(',').map(s => s.replace(/[^0-9]/g, '').slice(-10)).filter(s => s.length === 10));
+      if (wanted.size) {
+        participants = participants.filter(m => wanted.has(String(m.phone || (m.jid || '').split('@')[0]).replace(/[^0-9]/g, '').slice(-10)));
+        scrape.participants = participants;
+      }
+    }
     const phones = Array.from(new Set(participants.map(m => m.phone || m.jid?.split('@')[0]).filter(Boolean)));
     const existingContacts = await Contact.find({ userId: req.user._id, phone: { $in: phones } }).lean();
     const rows = buildGroupScrapeRows([scrape], existingContacts);
@@ -562,7 +628,7 @@ exports.exportGroupScrape = async (req, res) => {
 
     await sendContactExport(res, rows, {
       format,
-      filenameBase: `group-members-${scrapeId}`
+      filenameBase: `Group_Members_${new Date().toISOString().slice(0, 10)}`
     });
   } catch (err) {
     console.error('[ExportGroupScrape] Error stack', {
