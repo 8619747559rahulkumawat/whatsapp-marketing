@@ -7,13 +7,34 @@ const { tenantMiddleware } = require('../middleware/tenant');
 router.use(auth);
 router.use(tenantMiddleware);
 
+const multer = require('multer');
+// Contact import (CSV/XLSX) is parsed from memory. The shared disk
+// upload middleware cannot be used here — and previously this route had
+// no upload middleware at all, so req.file was always undefined and
+// every import failed with "CSV file required".
+const uploadImport = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const ok = ['text/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'].includes(file.mimetype)
+      || /\.(csv|xlsx|xls)$/i.test(file.originalname || '');
+    cb(ok ? null : new Error('Only CSV or Excel (.xlsx) files are allowed'), ok);
+  }
+});
+const handleImportUpload = (req, res, next) => {
+  uploadImport.single('file')(req, res, (err) => {
+    if (err) return res.status(400).json({ success: false, message: err.message });
+    next();
+  });
+};
+
 router.get('/', contactController.getContacts);
 router.post('/', contactController.createContact);
 router.get('/tags/stats', contactController.getTagStats);
 router.get('/variables', contactController.getContactVariables);
 router.get('/export', contactController.exportContacts);
 router.get('/export/:format', contactController.exportContacts);
-router.post('/import', contactController.importContacts);
+router.post('/import', handleImportUpload, contactController.importContacts);
 router.post('/bulk-delete', contactController.bulkDelete);
 router.get('/groups', contactController.getGroups);
 router.post('/groups', contactController.createGroup);

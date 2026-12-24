@@ -17,6 +17,8 @@ router.post('/send', messageController.sendMessage);
 router.post('/', messageController.sendMessage);
 router.post('/bulk', messageController.sendBulk);
 router.post('/bulk-with-image', upload.single('file'), messageController.sendBulkWithImage);
+router.post('/bulk/pause', messageController.pauseBulk);
+router.post('/bulk/resume', messageController.resumeBulk);
 router.post('/cloud-template-batch', messageController.sendCloudTemplateBatch);
 router.get('/cloud-template-batch/:jobId', messageController.getCloudBatchStatus);
 router.post('/cloud-template-batch/:jobId/cancel', messageController.cancelCloudBatch);

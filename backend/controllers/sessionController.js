@@ -949,7 +949,7 @@ exports.exportContacts = async (req, res) => {
     }
 
     console.log('[ExportContacts] Generating', format, 'file for', rawContacts.length, 'raw contacts');
-    await sendContactExport(res, rawContacts, { format, filenameBase: `contacts-${sessionId}` });
+    await sendContactExport(res, rawContacts, { format, filenameBase: `WhatsApp_Contacts_${new Date().toISOString().slice(0, 10)}` });
 
     console.log('[ExportContacts] ====== SUCCESS ======', {
       sessionId, format, rawCount: rawContacts.length, durationMs: Date.now() - startTime

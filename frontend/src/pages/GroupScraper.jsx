@@ -11,6 +11,8 @@ export default function GroupScraper() {
   const [loading, setLoading] = useState(true);
   const [selectedScrape, setSelectedScrape] = useState(null);
   const [members, setMembers] = useState([]);
+  const [selectedMembers, setSelectedMembers] = useState([]);
+  const [scraping, setScraping] = useState(false);
   const [showScrapeModal, setShowScrapeModal] = useState(false);
   const [form, setForm] = useState({ groupJid: '', groupName: '', sessionId: '' });
   const [sessions, setSessions] = useState([]);
@@ -46,6 +48,8 @@ export default function GroupScraper() {
 
   const startScrape = async (e) => {
     e.preventDefault();
+    if (scraping) return;
+    setScraping(true);
     try {
       await API.post('/contacts/groups/scrape', form);
       addToast('Group scraped successfully', 'success');
@@ -55,6 +59,8 @@ export default function GroupScraper() {
       fetchScrapes();
     } catch (err) {
       addToast(err.response?.data?.message || 'Failed to start scrape', 'error');
+    } finally {
+      setScraping(false);
     }
   };
 
@@ -62,7 +68,7 @@ export default function GroupScraper() {
     setSelectedScrape(scrape);
     try {
       const { data } = await API.get(`/contacts/groups/scrape/${scrape._id}/members`);
-      if (data.success) setMembers(data.members || []);
+      if (data.success) { setMembers(data.members || []); setSelectedMembers([]); }
     } catch (err) { addToast(err.response?.data?.message || err.message || 'Failed to fetch members', 'error'); }
   };
 
@@ -103,7 +109,7 @@ export default function GroupScraper() {
     }
   };
 
-  const exportExcel = async (id) => {
+  const exportExcel = async (id, phones = null) => {
     const scrape = scrapes.find(s => s._id === id);
     if (!scrape) return addToast('Scrape not found', 'error');
     
@@ -111,8 +117,11 @@ export default function GroupScraper() {
     if (!contactCount) return addToast('No contacts found to export for this scrape', 'warning');
     
     try {
-      const { data } = await API.get(`/contacts/groups/scrape/${id}/export`, { responseType: 'blob' });
-      downloadBlob(data, `group-members-${scrape.groupName || id}.xlsx`);
+      const { data } = await API.get(`/contacts/groups/scrape/${id}/export`, {
+        responseType: 'blob',
+        params: phones && phones.length ? { phones: phones.join(',') } : {}
+      });
+      downloadBlob(data, `Group_Members_${new Date().toISOString().slice(0, 10)}.xlsx`);
       addToast('Export downloaded successfully', 'success');
     } catch (err) {
       addToast(await getBlobErrorMessage(err, 'Failed to export scrape contacts'), 'error');
@@ -281,6 +290,25 @@ export default function GroupScraper() {
     } catch (err) { addToast(err.response?.data?.message || err.message || 'Failed to fetch messages', 'error'); }
   };
 
+  const memberKey = (m) => String(m.phone || (m.jid || '').split('@')[0] || '').replace(/[^0-9]/g, '').slice(-10);
+
+  const toggleMember = (m) => {
+    const key = memberKey(m);
+    if (!key) return;
+    setSelectedMembers(prev => prev.includes(key) ? prev.filter(x => x !== key) : [...prev, key]);
+  };
+
+  const toggleSelectAllVisible = () => {
+    const visibleKeys = filteredMembers.map(memberKey).filter(Boolean);
+    const allSelected = visibleKeys.length > 0 && visibleKeys.every(k => selectedMembers.includes(k));
+    setSelectedMembers(prev => {
+      const next = new Set(prev);
+      if (allSelected) visibleKeys.forEach(k => next.delete(k));
+      else visibleKeys.forEach(k => next.add(k));
+      return [...next];
+    });
+  };
+
   const filteredMembers = members.filter(m =>
     (m.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     String(m.phone || m.number || '').includes(searchTerm)
@@ -422,11 +450,32 @@ export default function GroupScraper() {
                 </div>
               </div>
 
+              <div className="flex items-center gap-2 px-1">
+                <input
+                  type="checkbox"
+                  checked={filteredMembers.length > 0 && filteredMembers.every(m => selectedMembers.includes(memberKey(m)))}
+                  onChange={toggleSelectAllVisible}
+                  className="accent-purple-600"
+                />
+                <span className="text-xs text-gray-400">{filteredMembers.length} members{selectedMembers.length > 0 && <> · <span className="text-purple-300">{selectedMembers.length} selected</span></>}</span>
+                {selectedMembers.length > 0 && selectedScrape && (
+                  <button onClick={() => exportExcel(selectedScrape._id, selectedMembers)} className="ml-auto text-xs px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white">
+                    Export Selected
+                  </button>
+                )}
+              </div>
+
               <div className="space-y-2 max-h-96 overflow-y-auto">
                 {filteredMembers.map((member, idx) => (
                   <motion.div key={member._id || idx} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: idx * 0.02 }}
                     className="glass-card p-3 flex items-center justify-between">
                     <div className="flex items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedMembers.includes(memberKey(member))}
+                        onChange={() => toggleMember(member)}
+                        className="accent-purple-600"
+                      />
                       <div className="w-8 h-8 rounded-full bg-purple-500/20 flex items-center justify-center text-xs text-purple-400 font-bold">
                         {(member.name || '?').charAt(0).toUpperCase()}
                       </div>
@@ -568,7 +617,7 @@ export default function GroupScraper() {
               </div>
               <div className="flex gap-3 justify-end pt-4">
                 <button type="button" onClick={() => setShowScrapeModal(false)} className="px-6 py-2 rounded-xl border border-white/10 text-gray-300">Cancel</button>
-                <button type="submit" className="btn-primary px-6 py-2 rounded-xl text-white">Start Scraping</button>
+                <button type="submit" disabled={scraping} className="btn-primary px-6 py-2 rounded-xl text-white disabled:opacity-50">{scraping ? 'Scraping...' : 'Start Scraping'}</button>
               </div>
             </form>
           </motion.div>

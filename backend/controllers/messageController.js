@@ -68,6 +68,67 @@ exports.sendMessage = async (req, res) => {
   }
 };
 
+// Bulk pause support: while a session's lockKey is in this set, the bulk
+// loops wait instead of sending the next message (see pauseBulk/resumeBulk).
+const bulkPaused = new Set();
+
+// Personalize a bulk message for one recipient: {name} / {{name}} and
+// {phone} tokens. The name comes from the payload contact when present,
+// otherwise from the saved Contact record (looked up by phone).
+const personalizeBulkMessage = (message, contact, phone, nameByPhone) => {
+  let text = String(message || '');
+  if (!text.includes('{')) return text;
+  const lastTen = String(phone || '').replace(/[^0-9]/g, '').slice(-10);
+  const name = contact?.name || nameByPhone?.get(lastTen) || '';
+  text = text
+    .replace(/\{\{\s*name\s*\}\}|\{\s*name\s*\}/gi, name)
+    .replace(/\{\{\s*phone\s*\}\}|\{\s*phone\s*\}/gi, phone || '');
+  return text;
+};
+
+const waitWhilePaused = async (lockKey) => {
+  while (bulkPaused.has(lockKey)) {
+    await new Promise(r => setTimeout(r, 500));
+  }
+};
+
+exports.pauseBulk = async (req, res) => {
+  try {
+    const { sessionId } = req.body || {};
+    if (!sessionId) return res.status(400).json({ success: false, message: 'sessionId required' });
+    const lockKey = `bulk_${sessionId}`;
+    if (!sessionLocks.has(lockKey)) {
+      return res.status(404).json({ success: false, message: 'No bulk send is running for this session' });
+    }
+    bulkPaused.add(lockKey);
+    const io = req.app.get('io');
+    if (io) io.to('admin_room').emit('bulk:paused', { sessionId, paused: true });
+    res.json({ success: true, paused: true, message: 'Bulk send paused' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === 'production' ? 'Internal server error' : err.message });
+  }
+};
+
+exports.resumeBulk = async (req, res) => {
+  try {
+    const { sessionId } = req.body || {};
+    if (!sessionId) return res.status(400).json({ success: false, message: 'sessionId required' });
+    const lockKey = `bulk_${sessionId}`;
+    if (!sessionLocks.has(lockKey)) {
+      return res.status(404).json({ success: false, message: 'No bulk send is running for this session' });
+    }
+    bulkPaused.delete(lockKey);
+    const io = req.app.get('io');
+    if (io) io.to('admin_room').emit('bulk:resumed', { sessionId, paused: false });
+    res.json({ success: true, paused: false, message: 'Bulk send resumed' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === 'production' ? 'Internal server error' : err.message });
+  }
+};
+
+// Exported for testing
+exports._personalizeBulkMessage = personalizeBulkMessage;
+
 exports.sendBulk = async (req, res) => {
   try {
     const { sessionId, contacts, messageType, message, mediaUrl, delay, buttons } = req.body;
@@ -103,17 +164,29 @@ exports.sendBulk = async (req, res) => {
 
       console.log(`[MessageController] sendBulk START: ${contacts.length} contacts, delay=${safeDelay}ms`);
 
+      // Resolve saved contact names for {name} personalization.
+      const nameByPhone = new Map();
+      try {
+        const ContactModel = require('../models/Contact');
+        const wanted = [...new Set(contacts.map(c => String(c.phone || '').replace(/[^0-9]/g, '').slice(-10)).filter(s => s.length === 10))];
+        if (wanted.length) {
+          const saved = await ContactModel.find({ userId: req.user._id, phone: { $in: wanted } }).select('phone name').lean();
+          for (const s of saved) if (s.phone && s.name) nameByPhone.set(s.phone, s.name);
+        }
+      } catch { /* personalization falls back to payload names / empty */ }
+
       const sendOne = async (contact, index) => {
         const phone = formatPhoneNumber(contact.phone);
         const lastTen = phone.replace(/[^0-9]/g, '').slice(-10);
+        const personalized = personalizeBulkMessage(message, contact, phone, nameByPhone);
         try {
           let result;
           if (buttons && buttons.length > 0) {
-            result = await whatsappService.sendButtonMessage(sessionId, phone, message, buttons);
+            result = await whatsappService.sendButtonMessage(sessionId, phone, personalized, buttons);
           } else if (mediaUrl && messageType !== 'text') {
-            result = await whatsappService.sendMediaMessage(sessionId, phone, mediaUrl, messageType, message);
+            result = await whatsappService.sendMediaMessage(sessionId, phone, mediaUrl, messageType, personalized);
           } else {
-            result = await whatsappService.sendTextMessage(sessionId, phone, message);
+            result = await whatsappService.sendTextMessage(sessionId, phone, personalized);
           }
           const waId = result?.id || '';
           const recipJid = result?.remoteJid || '';
@@ -125,7 +198,7 @@ exports.sendBulk = async (req, res) => {
             waMessageId: waId,
             recipientJid: recipJid,
             messageType: messageType || 'text',
-            content: message,
+            content: personalized,
             mediaUrl: mediaUrl || '',
             status: waId ? 'sent' : 'failed',
             sentAt: new Date()
@@ -140,6 +213,7 @@ exports.sendBulk = async (req, res) => {
 
       // Process sequentially to respect anti-ban delays and prevent race conditions
       for (let i = 0; i < contacts.length; i++) {
+        await waitWhilePaused(lockKey);
         // Early abort if session disconnected
         if (i > 0 && i % CHECK_INTERVAL === 0) {
           const stillConnected = whatsappService.isSessionConnected(sessionId);
@@ -247,13 +321,25 @@ exports.sendBulkWithImage = async (req, res) => {
         return res.status(402).json({ success: false, message: charge.reason || 'Insufficient credits', code: 'INSUFFICIENT_CREDITS', balance: charge.balance, needed: perMsgCost * contacts.length });
       }
 
+      // Resolve saved contact names for {name} personalization.
+      const nameByPhone = new Map();
+      try {
+        const ContactModel = require('../models/Contact');
+        const wanted = [...new Set(contacts.map(c => String(c.phone || '').replace(/[^0-9]/g, '').slice(-10)).filter(s => s.length === 10))];
+        if (wanted.length) {
+          const saved = await ContactModel.find({ userId: req.user._id, phone: { $in: wanted } }).select('phone name').lean();
+          for (const s of saved) if (s.phone && s.name) nameByPhone.set(s.phone, s.name);
+        }
+      } catch { /* personalization falls back to payload names / empty */ }
+
       const sendOne = async (contact) => {
         const phone = formatPhoneNumber(contact.phone);
+        const personalized = personalizeBulkMessage(message, contact, phone, nameByPhone);
         let result;
         if (mediaUrl) {
-          result = await whatsappService.sendMediaMessage(sessionId, phone, mediaUrl, 'image', message);
+          result = await whatsappService.sendMediaMessage(sessionId, phone, mediaUrl, 'image', personalized);
         } else {
-          result = await whatsappService.sendTextMessage(sessionId, phone, message);
+          result = await whatsappService.sendTextMessage(sessionId, phone, personalized);
         }
         const waId = result?.id || '';
         const recipJid = result?.remoteJid || '';
@@ -265,7 +351,7 @@ exports.sendBulkWithImage = async (req, res) => {
           waMessageId: waId,
           recipientJid: recipJid,
           messageType: mediaUrl ? 'image' : 'text',
-          content: message,
+          content: personalized,
           mediaUrl: mediaUrl || '',
           status: waId ? 'sent' : 'failed',
           sentAt: new Date()
@@ -275,6 +361,7 @@ exports.sendBulkWithImage = async (req, res) => {
 
       const results = [];
       for (let i = 0; i < contacts.length; i++) {
+        await waitWhilePaused(lockKey);
         if (i > 0 && i % 5 === 0) {
           const stillConnected = whatsappService.isSessionConnected(sessionId);
           if (!stillConnected) {
