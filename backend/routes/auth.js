@@ -8,6 +8,8 @@ const { authLimiter } = require('../middleware/rateLimiter');
 // Public routes (no auth required)
 router.post('/login', authLimiter, authController.login);
 router.post('/register', authLimiter, authController.register);
+router.post('/send-otp', authLimiter, authController.sendOtp);
+router.post('/verify-otp', authLimiter, authController.verifyOtp);
 
 // Protected routes
 router.use(auth);
