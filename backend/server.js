@@ -459,55 +459,73 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('join:campaign', (campaignId) => {
-    if (!campaignId) return;
-    socket.join(`campaign_${campaignId}`);
+  socket.on('join:campaign', async (campaignId) => {
+    if (!campaignId || typeof campaignId !== 'string') return;
+    const decoded = getSocketUser();
+    if (!decoded) {
+      socket.emit('error', { message: 'Unauthorized' });
+      return;
+    }
+    try {
+      const Campaign = require('./models/Campaign');
+      const campaign = await Campaign.findById(campaignId).select('userId tenantId');
+      if (!campaign) return;
+      const isAdmin = decoded.role === 'admin' || decoded.role === 'super_admin';
+      if (!isAdmin && String(campaign.userId) !== String(decoded.id)) return;
+      socket.join(`campaign_${campaignId}`);
+    } catch (err) {
+      console.error(`join:campaign error:`, err.message);
+    }
   });
 
   socket.on('join:user', (userId) => {
     if (!userId) return;
-    const token = socket.handshake?.auth?.token;
-    if (token) {
-      try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        const decodedUserId = decoded.id || decoded._id;
-        if (decodedUserId === userId || decoded.role === 'admin' || decoded.role === 'super_admin') {
-          socket.join(`user_${userId}`);
-        }
-      } catch {
-        socket.emit('error', { message: 'Unauthorized' });
+    const decoded = getSocketUser();
+    if (decoded) {
+      const decodedUserId = decoded.id || decoded._id;
+      if (decodedUserId === userId || decoded.role === 'admin' || decoded.role === 'super_admin') {
+        socket.join(`user_${userId}`);
       }
+    } else {
+      socket.emit('error', { message: 'Unauthorized' });
     }
   });
 
   socket.on('join:admin', () => {
-    const token = socket.handshake?.auth?.token;
-    if (token) {
-      try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        if (decoded.role === 'admin' || decoded.role === 'super_admin') {
-          socket.join('admin_room');
-        }
-      } catch {
-        socket.emit('error', { message: 'Unauthorized' });
+    const decoded = getSocketUser();
+    if (decoded) {
+      if (decoded.role === 'admin' || decoded.role === 'super_admin') {
+        socket.join('admin_room');
       }
+    } else {
+      socket.emit('error', { message: 'Unauthorized' });
     }
   });
 
-  socket.on('call:offer', ({ room, userId, type, fromName }) => {
+  // Call signalling is admin-only (admin calls the user, never the reverse).
+  const requireAdminSocket = () => {
+    const decoded = getSocketUser();
+    return decoded && (decoded.role === 'admin' || decoded.role === 'super_admin');
+  };
+
+  socket.on('call:offer', ({ room, userId, type, fromName } = {}) => {
+    if (!requireAdminSocket() || !userId) return;
     io.to(`user_${userId}`).emit('call:incoming', { room, type, from: fromName || 'Admin' });
   });
 
-  socket.on('call:accept', ({ room, userId }) => {
+  socket.on('call:accept', ({ room, userId } = {}) => {
+    if (!requireAdminSocket() || !userId) return;
     io.to(`user_${userId}`).emit('call:accepted', { room });
   });
 
-  socket.on('call:end', ({ userId }) => {
+  socket.on('call:end', ({ userId } = {}) => {
+    if (!requireAdminSocket()) return;
     if (userId) io.to(`user_${userId}`).emit('call:ended');
     io.to('admin_room').emit('call:ended');
   });
 
-  socket.on('call:ringing', ({ userId }) => {
+  socket.on('call:ringing', ({ userId } = {}) => {
+    if (!requireAdminSocket() || !userId) return;
     io.to(`user_${userId}`).emit('call:ringing');
   });
 
