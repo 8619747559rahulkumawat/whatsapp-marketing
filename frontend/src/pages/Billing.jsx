@@ -134,11 +134,15 @@ export default function Billing() {
     setVerifying(true);
     try {
       const amount = parseFloat(upiAmount);
-      const matchedPlan = defaultPlans.find(p => p.price === amount && amount > 0);
+      // Use the real plans from the backend (ObjectId _id). The hardcoded
+      // defaultPlans use string ids ('starter'), which the backend's
+      // ObjectId field rejects — that was crashing UPI verification.
+      const matchedPlan = plans.find(p => Number(p.price) === amount && amount > 0);
+      const validPlanId = matchedPlan?._id && /^[a-f\d]{24}$/i.test(matchedPlan._id) ? matchedPlan._id : null;
       const { data } = await API.post('/billing/upi/verify', {
         upiTransactionId: upiRef,
         amount,
-        planId: matchedPlan?._id || null
+        planId: validPlanId
       });
       if (data.success) {
         // UPI payments need admin verification before credits are added.
