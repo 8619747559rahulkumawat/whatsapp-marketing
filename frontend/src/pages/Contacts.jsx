@@ -196,7 +196,7 @@ export default function Contacts() {
             <input type="file" accept=".csv,.xlsx" onChange={handleImport} className="hidden" />
           </label>
           <button onClick={() => handleExport(false)} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><HiOutlineDownload size={14} /> <span className="hidden sm:inline">Export Excel</span><span className="sm:hidden">Excel</span></button>
-          <button onClick={() => handleExport(false, 'csv')} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><HiOutlineDownload size={14} /> <span className="hidden sm:inline">Export CSV</span><span className="sm:hidden">CSV</span></button>
+          <button onClick={() => handleExport(false, 'csv')} className="btn-primary px-3 sm:px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2"><HiOutlineDownload size={14} /> Export CSV</button>
           <button onClick={() => setShowGroupModal(true)} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><FaTag size={14} /> <span className="hidden sm:inline">Groups</span></button>
           <button onClick={() => setShowModal(true)} className="btn-primary px-3 sm:px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2"><HiOutlinePlus size={14} /> <span className="hidden sm:inline">Add</span></button>
         </div>
