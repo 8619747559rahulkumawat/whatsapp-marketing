@@ -308,7 +308,7 @@ exports.exportContacts = async (req, res) => {
 
     await sendContactExport(res, rows, {
       format,
-      filenameBase: `WhatsApp_Contacts_${new Date().toISOString().slice(0, 10)}`
+      filenameBase: `WhatsApp_Contacts_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`
     });
   } catch (err) {
     console.error('[ExportContacts] CRM export error:', err.message);
@@ -687,7 +687,7 @@ exports.exportGroupScrape = async (req, res) => {
 
     await sendContactExport(res, rows, {
       format,
-      filenameBase: `Group_Members_${new Date().toISOString().slice(0, 10)}`
+      filenameBase: `Group_Members_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`
     });
   } catch (err) {
     console.error('[ExportGroupScrape] Error stack', {
