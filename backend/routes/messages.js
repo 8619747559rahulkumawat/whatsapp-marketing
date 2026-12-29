@@ -11,6 +11,7 @@ router.use(auth);
 router.use(tenantMiddleware);
 
 router.get('/', messageController.getMessages);
+router.get('/export', messageController.exportMessages);
 router.get('/stats/daily', messageController.getDailyStats);
 router.get('/stats/user/:userId', messageController.getUserStats);
 router.post('/send', messageController.sendMessage);

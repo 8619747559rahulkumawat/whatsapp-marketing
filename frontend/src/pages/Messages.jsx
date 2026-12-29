@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import API from '../utils/api';
-import { FaWhatsapp, FaPaperPlane } from 'react-icons/fa';
+import { FaWhatsapp, FaPaperPlane, FaDownload } from 'react-icons/fa';
 
 export default function Messages() {
   const [messages, setMessages] = useState([]);
@@ -10,12 +10,16 @@ export default function Messages() {
   const [showSendModal, setShowSendModal] = useState(false);
   const [form, setForm] = useState({ to: '', message: '', sessionId: '' });
   const [sending, setSending] = useState(false);
+  const [filters, setFilters] = useState({ status: '', search: '', from: '', to: '' });
+  const [exporting, setExporting] = useState('');
 
   useEffect(() => { fetchData(); }, []);
 
-   const fetchData = async () => {
+   const fetchData = async (activeFilters = filters) => {
      try {
-       const [msgRes, sessRes] = await Promise.all([API.get('/messages?limit=50'), API.get('/sessions')]);
+       const params = new URLSearchParams({ limit: '50' });
+       Object.entries(activeFilters).forEach(([k, v]) => { if (v) params.set(k, v); });
+       const [msgRes, sessRes] = await Promise.all([API.get(`/messages?${params.toString()}`), API.get('/sessions')]);
        if (msgRes.data.success) setMessages(msgRes.data.messages);
        else console.error('Failed to fetch messages:', msgRes.data?.message || 'Unknown error');
        if (sessRes.data.success) setSessions(sessRes.data.sessions);
@@ -24,6 +28,30 @@ export default function Messages() {
        console.error('Error in fetchData:', error);
      } finally { setLoading(false); }
    };
+
+  const handleExport = async (format) => {
+    setExporting(format);
+    try {
+      const params = new URLSearchParams({ format });
+      Object.entries(filters).forEach(([k, v]) => { if (v) params.set(k, v); });
+      const res = await API.get(`/messages/export?${params.toString()}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Messages_Export_${new Date().toISOString().slice(0, 10)}.${format === 'xlsx' ? 'xlsx' : 'csv'}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      let msg = 'Export failed. No messages for the selected filters.';
+      try {
+        const text = await e.response?.data?.text?.();
+        if (text) msg = JSON.parse(text)?.message || msg;
+      } catch { /* keep default message */ }
+      alert(msg);
+    } finally { setExporting(''); }
+  };
 
   const handleSend = async (e) => {
     e.preventDefault();
@@ -44,9 +72,46 @@ export default function Messages() {
           <h1 className="text-xl sm:text-2xl font-bold text-white">Messages</h1>
           <p className="text-gray-400 text-xs sm:text-sm mt-1">Message history and send new messages</p>
         </div>
-        <button onClick={() => setShowSendModal(true)} className="btn-whatsapp px-3 sm:px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2">
-          <FaPaperPlane /> <span className="hidden sm:inline">Send Message</span><span className="sm:hidden">Send</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button onClick={() => handleExport('csv')} disabled={exporting === 'csv'} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-200 text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2 hover:bg-white/5 disabled:opacity-50">
+            <FaDownload /> <span className="hidden sm:inline">{exporting === 'csv' ? 'Exporting...' : 'Export CSV'}</span><span className="sm:hidden">CSV</span>
+          </button>
+          <button onClick={() => handleExport('xlsx')} disabled={exporting === 'xlsx'} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-200 text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2 hover:bg-white/5 disabled:opacity-50">
+            <FaDownload /> <span className="hidden sm:inline">{exporting === 'xlsx' ? 'Exporting...' : 'Export Excel'}</span><span className="sm:hidden">XLSX</span>
+          </button>
+          <button onClick={() => setShowSendModal(true)} className="btn-whatsapp px-3 sm:px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2">
+            <FaPaperPlane /> <span className="hidden sm:inline">Send Message</span><span className="sm:hidden">Send</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="glass-card p-3 sm:p-4 flex flex-wrap items-end gap-2 sm:gap-3">
+        <div className="flex-1 min-w-[140px]">
+          <label className="block text-xs text-gray-400 mb-1">Search number / content</label>
+          <input className="input-field" placeholder="Search..." value={filters.search} onChange={e => setFilters({ ...filters, search: e.target.value })} />
+        </div>
+        <div>
+          <label className="block text-xs text-gray-400 mb-1">Status</label>
+          <select className="input-field" value={filters.status} onChange={e => setFilters({ ...filters, status: e.target.value })}>
+            <option value="">All</option>
+            <option value="sent">Sent</option>
+            <option value="delivered">Delivered</option>
+            <option value="read">Read</option>
+            <option value="failed">Failed</option>
+            <option value="received">Received</option>
+            <option value="queued">Queued</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-gray-400 mb-1">From</label>
+          <input type="date" className="input-field" value={filters.from} onChange={e => setFilters({ ...filters, from: e.target.value })} />
+        </div>
+        <div>
+          <label className="block text-xs text-gray-400 mb-1">To</label>
+          <input type="date" className="input-field" value={filters.to} onChange={e => setFilters({ ...filters, to: e.target.value })} />
+        </div>
+        <button onClick={() => fetchData()} className="btn-whatsapp px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-medium">Apply</button>
+        <button onClick={() => { const empty = { status: '', search: '', from: '', to: '' }; setFilters(empty); fetchData(empty); }} className="px-4 py-2 rounded-xl border border-white/10 text-gray-300 text-xs sm:text-sm">Clear</button>
       </div>
 
       <div className="glass-card overflow-hidden">

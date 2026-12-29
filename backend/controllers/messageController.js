@@ -413,6 +413,25 @@ exports.sendBulkWithImage = async (req, res) => {
 exports.getMessages = async (req, res) => {
   try {
     const filter = req.user.role === 'admin' ? {} : { userId: req.user._id };
+    // Optional filters (shared with exportMessages): status, type, campaignId, contactId, from, to, search
+    const status = String(req.query.status || '').trim().toLowerCase();
+    if (['queued', 'sent', 'delivered', 'failed', 'read', 'received'].includes(status)) filter.status = status;
+    const type = String(req.query.type || '').trim().toLowerCase();
+    if (['text', 'image', 'video', 'document', 'audio', 'button'].includes(type)) filter.messageType = type;
+    if (req.query.campaignId && mongoose.Types.ObjectId.isValid(String(req.query.campaignId))) filter.campaignId = req.query.campaignId;
+    if (req.query.contactId && mongoose.Types.ObjectId.isValid(String(req.query.contactId))) filter.contactId = req.query.contactId;
+    const fromDate = req.query.from ? new Date(req.query.from) : null;
+    const toDate = req.query.to ? new Date(req.query.to) : null;
+    if ((fromDate && !isNaN(fromDate)) || (toDate && !isNaN(toDate))) {
+      filter.createdAt = {};
+      if (fromDate && !isNaN(fromDate)) filter.createdAt.$gte = fromDate;
+      if (toDate && !isNaN(toDate)) filter.createdAt.$lte = toDate;
+    }
+    const searchTerm = String(req.query.search || '').trim();
+    if (searchTerm) {
+      const rx = new RegExp(searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ to: rx }, { content: rx }];
+    }
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
     const messages = await Message.find(filter)
@@ -455,6 +474,103 @@ exports.getMessages = async (req, res) => {
   } catch (err) {
     console.error('Error in getMessages:', err);
     res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
+  }
+};
+
+// GET /messages/export — real DB export (CSV/XLSX) with status/type/campaign/contact/date/search filters.
+const escapeCsvCell = (v) => {
+  let s = v == null ? '' : String(v);
+  if (/^[=+\-@|]/.test(s)) s = "'" + s; // spreadsheet formula-injection guard
+  return `"${s.replace(/"/g, '""')}"`;
+};
+
+exports.exportMessages = async (req, res) => {
+  try {
+    const format = String(req.query.format || 'csv').toLowerCase() === 'xlsx' ? 'xlsx' : 'csv';
+    const isAdminUser = ['admin', 'super_admin'].includes(req.user.role);
+    const filter = isAdminUser ? {} : { userId: req.user._id };
+
+    const status = String(req.query.status || '').trim().toLowerCase();
+    if (['queued', 'sent', 'delivered', 'failed', 'read', 'received'].includes(status)) filter.status = status;
+    const type = String(req.query.type || '').trim().toLowerCase();
+    if (['text', 'image', 'video', 'document', 'audio', 'button'].includes(type)) filter.messageType = type;
+    if (req.query.campaignId && mongoose.Types.ObjectId.isValid(String(req.query.campaignId))) filter.campaignId = req.query.campaignId;
+    if (req.query.contactId && mongoose.Types.ObjectId.isValid(String(req.query.contactId))) filter.contactId = req.query.contactId;
+    const fromDate = req.query.from ? new Date(req.query.from) : null;
+    const toDate = req.query.to ? new Date(req.query.to) : null;
+    if ((fromDate && !isNaN(fromDate)) || (toDate && !isNaN(toDate))) {
+      filter.createdAt = {};
+      if (fromDate && !isNaN(fromDate)) filter.createdAt.$gte = fromDate;
+      if (toDate && !isNaN(toDate)) filter.createdAt.$lte = toDate;
+    }
+    const searchTerm = String(req.query.search || '').trim();
+    if (searchTerm) {
+      const rx = new RegExp(searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ to: rx }, { content: rx }];
+    }
+
+    const MAX_EXPORT = 50000;
+    const messages = await Message.find(filter)
+      .populate('campaignId', 'name')
+      .sort({ createdAt: -1 })
+      .limit(MAX_EXPORT)
+      .lean();
+
+    if (!messages.length) {
+      return res.status(404).json({ success: false, message: 'No messages found for the selected filters' });
+    }
+
+    const adminId = req.user._id.toString();
+    const fmtDate = (d) => (d ? new Date(d).toISOString().replace('T', ' ').slice(0, 19) : '');
+    const rows = messages.map((m) => {
+      const isOtherUser = isAdminUser && String(m.userId) !== adminId;
+      return {
+        Date: fmtDate(m.createdAt),
+        To: isOtherUser ? '[Private]' : (m.to || ''),
+        Type: m.messageType || 'text',
+        Status: m.status || '',
+        Campaign: m.campaignId?.name || '',
+        Content: isOtherUser ? '[Private Message]' : (m.content || ''),
+        'Media URL': isOtherUser ? '' : (m.mediaUrl || ''),
+        'WhatsApp Message ID': isOtherUser ? '' : (m.waMessageId || ''),
+        'Sent At': fmtDate(m.sentAt),
+        'Delivered At': fmtDate(m.deliveredAt),
+        'Read At': fmtDate(m.readAt),
+        'Failure Reason': m.statusReason || ''
+      };
+    });
+
+    const filenameBase = `Messages_Export_${new Date().toISOString().slice(0, 10)}`;
+    res.setHeader('X-Export-Count', String(rows.length));
+
+    if (format === 'xlsx') {
+      const ExcelJS = require('exceljs');
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('Messages');
+      const headers = Object.keys(rows[0]);
+      ws.columns = headers.map((key) => ({ header: key, key, width: Math.min(Math.max(key.length + 4, 14), 60) }));
+      // Excel cell hard limit is 32767 chars; truncate only beyond that.
+      ws.addRows(rows.map((r) => {
+        const out = { ...r };
+        if (typeof out.Content === 'string' && out.Content.length > 32000) out.Content = out.Content.slice(0, 32000);
+        return out;
+      }));
+      const buf = await wb.xlsx.writeBuffer();
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename=${filenameBase}.xlsx`);
+      return res.send(buf);
+    }
+
+    const header = Object.keys(rows[0]).map(escapeCsvCell).join(',');
+    const body = rows.map((r) => Object.values(r).map(escapeCsvCell).join(',')).join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename=${filenameBase}.csv`);
+    return res.send('﻿' + header + '\r\n' + body);
+  } catch (err) {
+    console.error('[ExportMessages] error:', err.message);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
+    }
   }
 };
 
