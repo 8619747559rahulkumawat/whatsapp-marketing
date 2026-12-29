@@ -75,6 +75,16 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
   - Backend `Content-Disposition` filenames for contacts + group-members exports are timestamped too.
 - **Verification:** stub tests **21/21 pass** — short saved numbers now export, dedupe still collapses +91 variants, second export after adding a contact reflects the new count (4 vs 3), headers verified. Frontend build passes.
 
+## 2026-12-29 — Exported file opened as garbled text; CSV export added
+
+- **Report:** user opened the downloaded export and saw raw binary text (`PK...` bytes) instead of a readable sheet.
+- **Diagnosis (proven, not guessed):** the backend XLSX generation is **valid** — a locally generated export file passed structural checks (real ZIP/XLSX container, `Contacts` + `Summary` sheets, correct filenames and count headers). The garbled view happens when the `.xlsx` file is opened in a text editor/notepad on the device, which cannot render Excel files. This is a device/viewer issue, not corrupt data.
+- **Fix (so it works for everyone):**
+  - Contacts page now has **Export Excel** and **Export CSV** buttons. CSV is plain readable text that opens correctly in Excel, Google Sheets, phone apps and even Notepad — no garbled view on any device.
+  - The browser download now always wraps the response in a typed Blob using the server's `Content-Type`, so the saved file gets the correct type/extension handling everywhere.
+- **Verification:** stub tests — XLSX output validated as a real workbook (PK signature + both sheets), CSV output validated as readable text with names/phones present, `.csv` filename and `X-Export-Count` header correct. Frontend build passes.
+- **Note for users:** a `.xlsx` file opened in Notepad will always look like garbage — open it with Excel/Google Sheets/your phone's spreadsheet app, or use the new **Export CSV** button which works everywhere.
+
 ## 2026-12-29 — Contacts export mixed all sessions; now session-scoped
 
 - **Report:** user exports Contacts but gets numbers from a previous/different WhatsApp number's session — they want only the current session's contacts in the file.
