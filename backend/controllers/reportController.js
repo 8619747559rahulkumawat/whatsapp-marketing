@@ -1,5 +1,6 @@
 const Message = require('../models/Message');
 const Campaign = require('../models/Campaign');
+const SmsCampaign = require('../models/SmsCampaign');
 const Session = require('../models/Session');
 const Contact = require('../models/Contact');
 const { calculatePagination } = require('../utils/helpers');
@@ -14,7 +15,9 @@ exports.getDashboardStats = async (req, res) => {
       failedMessages,
       totalCampaigns,
       activeSessions,
-      totalContacts
+      totalContacts,
+      totalSmsCampaigns,
+      smsAgg
     ] = await Promise.all([
       Message.countDocuments(filter),
       Message.countDocuments({ ...filter, status: { $in: ['sent', 'delivered', 'read'] } }),
@@ -22,8 +25,18 @@ exports.getDashboardStats = async (req, res) => {
       Message.countDocuments({ ...filter, status: 'failed' }),
       Campaign.countDocuments(filter),
       Session.countDocuments({ ...filter, status: 'connected' }),
-      Contact.countDocuments(filter)
+      Contact.countDocuments(filter),
+      SmsCampaign.countDocuments(filter),
+      SmsCampaign.aggregate([
+        { $match: filter },
+        { $group: { _id: null, sent: { $sum: '$stats.sent' }, delivered: { $sum: '$stats.delivered' }, failed: { $sum: '$stats.failed' } } }
+      ])
     ]);
+    const smsTotals = (smsAgg && smsAgg[0]) || { sent: 0, delivered: 0, failed: 0 };
+    const smsGatewayConfigured = Boolean(
+      (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER) ||
+      process.env.LOCAL_SMS_GATEWAY_URL
+    );
     
     // For admin dashboard stats, we're already showing only aggregated/system-level data
     // which is appropriate for admin viewing
@@ -37,6 +50,11 @@ exports.getDashboardStats = async (req, res) => {
         totalCampaigns,
         activeSessions,
         totalContacts,
+        totalSmsCampaigns,
+        smsSent: smsTotals.sent || 0,
+        smsDelivered: smsTotals.delivered || 0,
+        smsFailed: smsTotals.failed || 0,
+        smsGatewayConfigured,
         deliveryRate: totalMessages > 0 ? ((deliveredMessages / totalMessages) * 100).toFixed(1) : 0
       }
     });

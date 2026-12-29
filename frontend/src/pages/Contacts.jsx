@@ -72,6 +72,7 @@ export default function Contacts() {
     try {
       const params = { format: 'xlsx' };
       if (selectedOnly && selected.length > 0) params.ids = selected.join(',');
+      else if (!selectedOnly && search) params.search = search;
       const response = await API.get('/contacts/export', {
         params,
         responseType: 'blob'
@@ -98,7 +99,7 @@ export default function Contacts() {
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
-      setExportMsg(`✅ Export downloaded — ${selectedOnly ? selected.length : totalCount} contact(s) saved as ${filename}`);
+      setExportMsg(`✅ Export downloaded — ${selectedOnly ? `${selected.length} selected contact(s)` : search ? `contact(s) matching "${search}"` : `${totalCount} contact(s)`} saved as ${filename}`);
       setTimeout(() => setExportMsg(''), 6000);
     } catch (err) { 
       console.error(err);
