@@ -108,4 +108,33 @@ const requireRole = (...roles) => {
   };
 };
 
-module.exports = { checkPermission, checkPlanFeature, checkCredits, requireRole, rolePermissions, planFeatures };
+// Guard for team-management mutations (add/update/remove members).
+// Allowed: platform super_admin, tenant admins, the tenant owner
+// (tenant creator), and team members whose role/custom permissions include manage_team.
+// NOTE: tenant owners register with role 'user', so checkPermission('manage_team') alone would lock them out.
+const requireTeamManager = async (req, res, next) => {
+  try {
+    if (!req.user || !req.tenant) {
+      return res.status(401).json({ success: false, message: 'Authentication required' });
+    }
+    if (req.user.role === 'super_admin' || req.user.role === 'admin') return next();
+
+    if (req.tenant.createdBy && String(req.tenant.createdBy) === String(req.user._id)) return next();
+
+    const User = require('../models/User');
+    const owner = await User.findOne({ tenantId: req.tenant._id }).sort({ createdAt: 1 }).select('_id').lean();
+    if (owner && String(owner._id) === String(req.user._id)) return next();
+
+    const member = await TeamMember.findOne({ userId: req.user._id, tenantId: req.tenant._id, isActive: true }).lean();
+    const rolePerms = rolePermissions[member?.role] || [];
+    if (rolePerms.includes('*') || rolePerms.includes('manage_team')) return next();
+    const hasCustom = (member?.permissions || []).some((p) => (p.actions || []).includes('manage_team'));
+    if (hasCustom) return next();
+
+    return res.status(403).json({ success: false, message: 'Access denied: manage_team permission required' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Permission check error' });
+  }
+};
+
+module.exports = { checkPermission, checkPlanFeature, checkCredits, requireRole, requireTeamManager, rolePermissions, planFeatures };
