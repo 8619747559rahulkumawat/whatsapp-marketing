@@ -419,8 +419,9 @@ const autoSyncContactsToDb = async (sessionId, userId, tenantId) => {
       updateOne: {
         filter: { tenantId, phone: c.phoneKey },
         update: {
-          $setOnInsert: { userId, tenantId, phone: c.phoneKey, name: c.name || '', source: 'whatsapp_sync', createdAt: new Date() },
-          $set: { updatedAt: new Date() }
+          $setOnInsert: { userId, tenantId, phone: c.phoneKey, name: c.name || '', source: 'whatsapp_sync', sessionId, createdAt: new Date() },
+          // Always tag with the syncing session so exports can scope to the current number's contacts.
+          $set: { updatedAt: new Date(), sessionId }
         },
         upsert: true
       }

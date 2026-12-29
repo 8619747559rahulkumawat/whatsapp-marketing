@@ -34,6 +34,15 @@ const buildContactListFilter = (req, baseFilter = {}) => {
   if (typeof q.source === 'string' && q.source.trim()) {
     filter.source = q.source.trim();
   }
+  if (typeof q.sessionId === 'string' && q.sessionId.trim()) {
+    const sid = q.sessionId.trim().slice(0, 100);
+    if (sid === '__none__') {
+      // Contacts not tagged to any WhatsApp session (manual/import/scrape/legacy).
+      filter.sessionId = { $in: ['', null] };
+    } else {
+      filter.sessionId = sid;
+    }
+  }
   if (typeof q.country === 'string' && /^\d{1,3}$/.test(q.country.trim())) {
     filter.phone = new RegExp(`^\\+?${q.country.trim()}\\d`);
   }
