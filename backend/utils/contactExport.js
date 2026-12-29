@@ -20,14 +20,16 @@ const escapeCsvValue = (value) => {
 
 const normalizePhone = (value) => {
   const raw = String(value || '').split('@')[0].replace(/[^0-9]/g, '');
-  if (raw.length < 10) return '';
-  return raw.slice(-10);
+  if (raw.length < 7) return '';
+  // 10+ digits: last-10 local number (existing dedupe behavior).
+  // 7-9 digits: keep whole — a saved contact's number must never silently vanish from export.
+  return raw.length >= 10 ? raw.slice(-10) : raw;
 };
 
 const isLikelyInvalidPhone = (phone) => {
-  if (!phone || phone.length !== 10) return true;
-  if (/^0{10}$/.test(phone)) return true;
-  if (/^(\d)\1{9}$/.test(phone)) return true;
+  if (!phone || phone.length < 7 || phone.length > 10) return true;
+  if (/^0+$/.test(phone)) return true;
+  if (/^(\d)\1+$/.test(phone)) return true;
   return false;
 };
 
@@ -110,9 +112,9 @@ const normalizeContactExportRows = (rows = [], { requireName = false } = {}) => 
     byPhone.set(phone, {
       name: finalName,
       phone,
-      // Country code: explicit prefix when the source carried >10 digits,
-      // otherwise default to +91 (numbers are stored as 10-digit local).
-      countryCode: rawDigits.length > 10 ? '+' + rawDigits.slice(0, rawDigits.length - 10) : '+91',
+      // Country code: explicit prefix when the source carried >10 digits;
+      // +91 for plain 10-digit local numbers; blank for short numbers.
+      countryCode: rawDigits.length > 10 ? '+' + rawDigits.slice(0, rawDigits.length - 10) : (rawDigits.length === 10 ? '+91' : ''),
       source: cleanContactName(row.source || row.group || row.Group) || 'WhatsApp Contacts',
       group: cleanContactName(row.group || row.Group) || 'WhatsApp Contacts',
       dateAdded: row.dateAdded || row.createdAt || row.scrapedAt || ''
@@ -145,7 +147,7 @@ const toCsv = (rows) => {
       escapeCsvValue(idx + 1),
       escapeCsvValue(row.name ?? ''),
       escapeCsvValue(row.phone ?? ''),
-      escapeCsvValue(row.countryCode || '+91'),
+      escapeCsvValue(row.countryCode || ''),
       escapeCsvValue(row.source || row.group || 'WhatsApp Contacts'),
       escapeCsvValue(row.dateAdded ? String(row.dateAdded).slice(0, 10) : '')
     ].join(','));
@@ -220,12 +222,16 @@ const sendContactExport = async (res, rows, { format = 'xlsx', filenameBase = 'c
 
   res.setHeader('Content-Type', getExportContentType(normalizedFormat));
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  // Never serve a stale cached export: every download must reflect the contacts saved right now.
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('X-Export-Count', String(stats.totalExported));
+  res.setHeader('X-Export-Total-Input', String(stats.totalInput));
 
   const finalRows = exportRows.map((r, i) => ({
     serialNumber: i + 1,
     name: r.name || 'Unknown',
     phone: r.phone,
-    countryCode: r.countryCode || '+91',
+    countryCode: r.countryCode || '',
     source: r.source || r.group || 'WhatsApp Contacts',
     dateAdded: r.dateAdded ? new Date(r.dateAdded).toISOString().slice(0, 10) : '',
     group: r.group || ''

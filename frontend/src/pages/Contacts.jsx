@@ -96,7 +96,7 @@ export default function Contacts() {
 
   const handleExport = async (selectedOnly = false) => {
     try {
-      const params = { format: 'xlsx' };
+      const params = { format: 'xlsx', _t: Date.now() };
       if (selectedOnly && selected.length > 0) params.ids = selected.join(',');
       if (!selectedOnly) {
         if (search) params.search = search;
@@ -122,8 +122,8 @@ export default function Contacts() {
         throw new Error('No contacts to export');
       }
 
-      const today = new Date().toISOString().slice(0, 10);
-      const filename = `WhatsApp_Contacts_${today}.xlsx`;
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      const filename = `WhatsApp_Contacts_${stamp}.xlsx`;
       const url = window.URL.createObjectURL(data);
       const a = document.createElement('a');
       a.href = url;
@@ -132,7 +132,11 @@ export default function Contacts() {
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
-      setExportMsg(`✅ Export downloaded — ${selectedOnly ? `${selected.length} selected contact(s)` : search ? `contact(s) matching "${search}"` : `${totalCount} contact(s)`} saved as ${filename}`);
+      const exportedCount = response.headers?.['x-export-count'];
+      const countText = exportedCount !== undefined
+        ? `${exportedCount} contact(s)${search && !selectedOnly ? ` matching "${search}"` : ''}`
+        : (selectedOnly ? `${selected.length} selected contact(s)` : `${totalCount} contact(s)`);
+      setExportMsg(`✅ Export downloaded — ${countText} saved as ${filename}`);
       setTimeout(() => setExportMsg(''), 6000);
     } catch (err) { 
       console.error(err);

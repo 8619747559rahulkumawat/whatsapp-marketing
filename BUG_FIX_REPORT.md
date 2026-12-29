@@ -63,6 +63,18 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
 - **Assign authorization:** the assign endpoint used `adminOnly` (platform admin/super_admin), which would lock out tenant owners (base role `user`). Switched to the owner-aware `requireTeamManager` guard from PR #27.
 - **Verification:** assignTicket stub tests **6/6 pass** (in-tenant assignee, outsider rejected with no update, missing ticket 404, tenant scoping). Frontend build passes (new page lazy-loaded).
 
+## 2026-12-29 — Contacts Export: saved numbers silently dropped + stale-feeling downloads
+
+- **Report:** user found Export Contacts kept downloading the same sheet; numbers saved in Contacts were not all appearing in the file.
+- **Root causes found:**
+  1. The export normalizer (`normalizePhone`/`isLikelyInvalidPhone`) hardcoded 10-digit numbers — any saved contact with a 7–9 digit number was silently dropped from every export.
+  2. Filenames were date-only (`WhatsApp_Contacts_2026-12-29.xlsx`), so repeat downloads looked like the same old file, and the UI success message quoted the list total rather than the actual exported count.
+- **Fix:**
+  - Normalizer now keeps 7–15 digit numbers (dedupe still by last-10 for 10+ digits, so +91/plain variants of the same person collapse correctly); country code is derived properly (+91 for plain 10-digit, blank for short numbers, real prefix otherwise). Junk (all-same-digit, <7 digits) still excluded.
+  - Every export response now carries `Cache-Control: no-store` plus `X-Export-Count` / `X-Export-Total-Input` headers; the Contacts page adds a cache-busting `_t` param, uses a timestamped unique filename, and shows the **actual exported count** from the header.
+  - Backend `Content-Disposition` filenames for contacts + group-members exports are timestamped too.
+- **Verification:** stub tests **21/21 pass** — short saved numbers now export, dedupe still collapses +91 variants, second export after adding a contact reflects the new count (4 vs 3), headers verified. Frontend build passes.
+
 ## Remaining (owner credentials / live verification only)
 
 - Template Cloud approval sync + SMS/Razorpay/email live checks once keys are added in Render (see `API_SETUP_GUIDE.md`).
