@@ -17,6 +17,8 @@ listed under "Owner manual checks" for final confirmation.
 | PR #26 Upload/automation | Magic-byte signatures per type, spoofed HTML-as-PNG + EXE-as-JPG rejected, middleware deletes bad files (400) / passes genuine, triggerAutomation tenant scoping + legacy payload compatibility | **16/16 pass** |
 | PR #27 Team guard + backup | requireTeamManager: super_admin/admin/owner/earliest-user/team-admin allowed; plain user, viewer, agent blocked 403; missing tenant 401. Backup script: missing-URI clean error exit 1 | **9/9 pass** |
 
+| PR #28 API cross-check + Tickets | Scripted match of 290 frontend calls vs 350 backend patterns (8 apparent mismatches all verified as dynamic-segment artifacts); assignTicket stub tests (in-tenant assignee, outsider 400 no-update, missing 404) | **6/6 pass** |
+
 Every batch also ran: `node --check` on all touched backend files and a
 successful production frontend build (except backend-only batches #26/#27).
 

@@ -56,6 +56,13 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
 - **Phase 7 deliverables written:** `API_SETUP_GUIDE.md` (per-integration keys, free tiers, Render steps, env tables), `DEPLOYMENT_GUIDE.md` (architecture, render.yaml settings, deploy/verify/rollback, backup/restore, troubleshooting), `TEST_REPORT.md` (all stub suites + production health verifications + owner manual checks), `NEW_FEATURES_REPORT.md` (Phase 2/3 additions mapped to the master prompt).
 - **Verification:** guard stub tests **9/9 pass**; backup script error path verified (exit 1, nothing written); docs cross-checked against `render.yaml` and a full `process.env` scan of the backend.
 
+## 2026-12-29 — Full frontend↔backend API cross-check + Support Tickets UI
+
+- **Cross-check:** scripted comparison of all 290 frontend API calls against 350 backend route patterns. Apparent mismatches (8) were all verified as artifacts — dynamic segments (`/campaigns/${id}/${action}` → start/pause/resume/cancel routes exist), concatenated paths (`/chat/read/' + userId` → `PUT /chat/read/:userId`), inline server routes (`/api/debug/session/:id`), and nested template literals. **Conclusion: no dead frontend→backend endpoints.** The only "Coming Soon" labels in the UI are Zapier/Make integration cards, honestly marked unavailable.
+- **Support Tickets were backend-only.** The ticket API (list/create/status/assign/notes/agent-performance/analytics) was complete, but the Support page is chat-based and no UI called the ticket endpoints — the feature was unreachable. Added a full **Support Tickets** page (`/tickets`, sidebar entry): create ticket (subject/description/priority), All/Assigned-to-Me tabs, status filter, detail view with status changer, assignee picker (team members), and internal notes — all against the existing API.
+- **Assign authorization:** the assign endpoint used `adminOnly` (platform admin/super_admin), which would lock out tenant owners (base role `user`). Switched to the owner-aware `requireTeamManager` guard from PR #27.
+- **Verification:** assignTicket stub tests **6/6 pass** (in-tenant assignee, outsider rejected with no update, missing ticket 404, tenant scoping). Frontend build passes (new page lazy-loaded).
+
 ## Remaining (owner credentials / live verification only)
 
 - Template Cloud approval sync + SMS/Razorpay/email live checks once keys are added in Render (see `API_SETUP_GUIDE.md`).
