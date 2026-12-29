@@ -37,8 +37,14 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
   - `updateContact`: `blacklistReason`/`source` now writable; added owner scoping (non-admins can only update their own contacts — previously any logged-in user could update any contact by id).
 - **Verification:** stubbed tests **10/10 pass** — single-send block before any send attempt, bulk all-opted-out rejection with skipped results, SMS recipients marked failed with opt-out reason and stats counted, update scoping for user vs admin. (One initial test failure was traced to inconsistent fake phone digits in the test itself, not the code; corrected and re-run green.) Frontend build passes.
 
-## Next fixes queued (Phase 2/3)
+## 2026-12-29 — Smart contact filters + contact scoping (Phase 3)
+
+- **Smart filters:** contact list previously supported only search. Added a shared filter builder used by both the list and export: group, tag, status (active / opted-out), source (manual/import/scrape), country by phone prefix (+91 India default options etc.), and date range. All inputs type-validated (string-only, ObjectId-checked, digits-only country) and search regex-escaped — object/array query injection (`source[$ne]=…`) is ignored. Contacts page gets a filter bar (Group / Status / Country / Source / Tag + Clear); export now honors the exact same filters as the visible list.
+- **Scoping fixes:** `getContact` and `deleteContact` fetched/deleted by raw id with no ownership check. Both are now owner-scoped for non-admins (admins keep full access), and deleting a missing contact correctly returns 404.
+- **Verification:** stubbed tests **21/21 pass** — every filter lands in the query, active-status uses an `$exists` fallback for legacy docs, injection-shaped inputs ignored, export shares the builder, get/delete scoping verified for user vs admin. Frontend build passes.
+
+## Next fixes queued (Phase 3/5)
 
 - Template Cloud approval sync verification (needs Meta credentials).
-- Smart contact manager depth (tags/custom-field filters, country filter) in Phase 3.
-- Security pass: remaining unscoped queries (e.g. getContact by id), upload hardening, backup job.
+- Upload hardening review + automated backup reminder/job.
+- Remaining Phase 3 modules verification (automation triggers, team role enforcement depth).

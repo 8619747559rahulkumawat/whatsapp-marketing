@@ -19,6 +19,11 @@ export default function Contacts() {
   const [selected, setSelected] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [exportMsg, setExportMsg] = useState('');
+  const [groupFilter, setGroupFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [countryFilter, setCountryFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -27,12 +32,19 @@ export default function Contacts() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  useEffect(() => { fetchData(); }, [page, search]);
+  useEffect(() => { fetchData(); }, [page, search, groupFilter, statusFilter, countryFilter, tagFilter, sourceFilter]);
 
   const fetchData = async () => {
     try {
+      const params = new URLSearchParams({ page: String(page), limit: '20' });
+      if (search) params.set('search', search);
+      if (groupFilter) params.set('groupId', groupFilter);
+      if (statusFilter) params.set('status', statusFilter);
+      if (countryFilter) params.set('country', countryFilter);
+      if (tagFilter) params.set('tag', tagFilter);
+      if (sourceFilter) params.set('source', sourceFilter);
       const [contRes, grpRes] = await Promise.all([
-        API.get(`/contacts?page=${page}&limit=20&search=${search}`),
+        API.get(`/contacts?${params.toString()}`),
         API.get('/contacts/groups')
       ]);
       if (contRes.data.success) { setContacts(contRes.data.contacts); setTotalPages(contRes.data.pagination.pages); setTotalCount(contRes.data.pagination.total || 0); }
@@ -86,7 +98,14 @@ export default function Contacts() {
     try {
       const params = { format: 'xlsx' };
       if (selectedOnly && selected.length > 0) params.ids = selected.join(',');
-      else if (!selectedOnly && search) params.search = search;
+      if (!selectedOnly) {
+        if (search) params.search = search;
+        if (groupFilter) params.groupId = groupFilter;
+        if (statusFilter) params.status = statusFilter;
+        if (countryFilter) params.country = countryFilter;
+        if (tagFilter) params.tag = tagFilter;
+        if (sourceFilter) params.source = sourceFilter;
+      }
       const response = await API.get('/contacts/export', {
         params,
         responseType: 'blob'
@@ -172,6 +191,53 @@ export default function Contacts() {
       {exportMsg && (
         <div className="p-3 rounded-xl bg-green-500/10 border border-green-500/20 text-green-400 text-sm">{exportMsg}</div>
       )}
+
+      <div className="glass-card p-3 sm:p-4 flex flex-wrap items-end gap-2 sm:gap-3">
+        <div>
+          <label className="block text-xs text-gray-400 mb-1">Group</label>
+          <select className="input-field" value={groupFilter} onChange={e => { setGroupFilter(e.target.value); setPage(1); }}>
+            <option value="">All Groups</option>
+            {groups.map(g => <option key={g._id} value={g._id}>{g.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-gray-400 mb-1">Status</label>
+          <select className="input-field" value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(1); }}>
+            <option value="">All</option>
+            <option value="active">Active (not opted out)</option>
+            <option value="opted_out">Opted Out</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-gray-400 mb-1">Country</label>
+          <select className="input-field" value={countryFilter} onChange={e => { setCountryFilter(e.target.value); setPage(1); }}>
+            <option value="">All Countries</option>
+            <option value="91">India (+91)</option>
+            <option value="971">UAE (+971)</option>
+            <option value="1">USA/Canada (+1)</option>
+            <option value="44">UK (+44)</option>
+            <option value="61">Australia (+61)</option>
+            <option value="65">Singapore (+65)</option>
+            <option value="92">Pakistan (+92)</option>
+            <option value="880">Bangladesh (+880)</option>
+            <option value="977">Nepal (+977)</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-gray-400 mb-1">Source</label>
+          <select className="input-field" value={sourceFilter} onChange={e => { setSourceFilter(e.target.value); setPage(1); }}>
+            <option value="">All Sources</option>
+            <option value="manual">Manual</option>
+            <option value="import">Import</option>
+            <option value="scrape">Group Scrape</option>
+          </select>
+        </div>
+        <div className="flex-1 min-w-[130px]">
+          <label className="block text-xs text-gray-400 mb-1">Tag</label>
+          <input className="input-field" placeholder="e.g. wedding" value={tagFilter} onChange={e => { setTagFilter(e.target.value); setPage(1); }} />
+        </div>
+        <button onClick={() => { setGroupFilter(''); setStatusFilter(''); setCountryFilter(''); setTagFilter(''); setSourceFilter(''); setSearchInput(''); setSearch(''); setPage(1); }} className="px-4 py-2 rounded-xl border border-white/10 text-gray-300 text-xs sm:text-sm">Clear Filters</button>
+      </div>
 
       <div className="glass-card overflow-hidden">
         <div className="overflow-x-auto">
