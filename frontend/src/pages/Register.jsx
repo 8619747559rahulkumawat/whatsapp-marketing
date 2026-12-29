@@ -3,22 +3,24 @@ import { Link, Navigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
 import API from '../utils/api';
+import { isFirebaseConfigured, sendEmailLink, completeEmailLinkSignIn } from '../utils/firebase';
 
-// Signup in 3 simple steps:
+// Signup steps:
 //  1) Full name + real email address
-//  2) 6-digit verification code sent to that email (fake emails never
-//     receive it, so their account is never created)
-//  3) Customer creates their own password -> account + login
-// If the server has no SMTP configured yet, step 2 is skipped gracefully
-// (backend returns code OTP_NOT_CONFIGURED) so signups keep working.
+//  2a) Firebase email-link (preferred when Firebase is configured): we email
+//      a sign-in link; clicking it on this device creates the account.
+//  2b) Otherwise the 6-digit email code flow below (fake emails never
+//      receive it, so their account is never created), then
+//  3) Customer creates their own password -> account + login.
 export default function Register() {
-  const { register, token } = useAuth();
+  const { register, registerWithFirebase, token } = useAuth();
   const [form, setForm] = useState({ name: '', email: '', password: '', confirmPassword: '' });
   const [step, setStep] = useState('details'); // details | otp | password
   const [otpRequired, setOtpRequired] = useState(true);
   const [otpCode, setOtpCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [sendingOtp, setSendingOtp] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -29,6 +31,35 @@ export default function Register() {
     const t = setInterval(() => setCooldown((prev) => Math.max(prev - 1, 0)), 1000);
     return () => clearInterval(t);
   }, [cooldown > 0]);
+
+  // Returning from the emailed Firebase sign-in link: finish sign-in and
+  // ask the backend to create the account from the verified token.
+  useEffect(() => {
+    if (!isFirebaseConfigured) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const result = await completeEmailLinkSignIn();
+        if (!result || cancelled) return;
+        const pendingName = localStorage.getItem('rsendix_pending_name') || '';
+        const data = await registerWithFirebase(result.idToken, pendingName);
+        localStorage.removeItem('rsendix_pending_name');
+        localStorage.removeItem('rsendix_pending_email');
+        if (data?.success) {
+          setSuccess({ email: result.email });
+        } else {
+          setError(data?.message || 'Could not complete registration. Please register again.');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.response?.data?.message || 'This sign-in link is invalid or expired. Please register again.');
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+    // Runs once on mount — registerWithFirebase identity is not needed again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (token) return <Navigate to="/dashboard" />;
 
@@ -66,13 +97,46 @@ export default function Register() {
     }
   };
 
+  const sendFirebaseLink = async () => {
+    const cleanEmail = form.email.trim().toLowerCase();
+    localStorage.setItem('rsendix_pending_email', cleanEmail);
+    localStorage.setItem('rsendix_pending_name', form.name.trim());
+    await sendEmailLink(cleanEmail);
+    setLinkSent(true);
+  };
+
   const handleDetailsSubmit = async (e) => {
     e.preventDefault();
     if (!form.name.trim()) { setError('Please enter your full name'); return; }
     if (!isValidEmail(form.email)) { setError('Please enter a valid email address'); return; }
+    if (isFirebaseConfigured) {
+      setError('');
+      setSendingOtp(true);
+      try {
+        await sendFirebaseLink();
+      } catch (err) {
+        setError('Could not send the sign-in link. Please check the email address and try again.');
+      } finally {
+        setSendingOtp(false);
+      }
+      return;
+    }
     const result = await requestOtpCode();
     if (result === true) setStep('otp');
     else if (result === 'fallback') setStep('password');
+  };
+
+  const handleResendLink = async () => {
+    setError('');
+    setSendingOtp(true);
+    try {
+      await sendFirebaseLink();
+      setNotice('Sign-in link sent again. Please check your email (including Spam).');
+    } catch (err) {
+      setError('Could not resend the sign-in link. Please try again.');
+    } finally {
+      setSendingOtp(false);
+    }
   };
 
   const handleOtpSubmit = async (e) => {
@@ -179,7 +243,7 @@ export default function Register() {
   }
 
   const stepNumber = step === 'details' ? 1 : step === 'otp' ? 2 : (otpRequired ? 3 : 2);
-  const totalSteps = otpRequired ? 3 : 2;
+  const totalSteps = isFirebaseConfigured ? 2 : (otpRequired ? 3 : 2);
 
   return (
     <div className="auth-bg">
@@ -212,9 +276,11 @@ export default function Register() {
         </div>
 
         <div className="auth-card">
-          <p className="text-sm text-muted mb-4">
-            Step {stepNumber} of {totalSteps}: {step === 'details' ? 'Your details' : step === 'otp' ? 'Verify your email' : 'Create your password'}
-          </p>
+          {!linkSent && (
+            <p className="text-sm text-muted mb-4">
+              Step {stepNumber} of {totalSteps}: {step === 'details' ? 'Your details' : step === 'otp' ? 'Verify your email' : 'Create your password'}
+            </p>
+          )}
 
           {error && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm mb-5">
@@ -227,7 +293,36 @@ export default function Register() {
             </motion.div>
           )}
 
-          {step === 'details' && (
+          {linkSent && (
+            <div className="space-y-5 text-center">
+              <div className="w-16 h-16 rounded-full bg-green-100 mx-auto flex items-center justify-center">
+                <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+              </div>
+              <h2 className="text-lg font-bold">Check your email</h2>
+              <p className="text-sm text-muted">
+                We sent a sign-in link to <strong>{form.email}</strong>. Open that email (check Spam too) and click the link <strong>on this same device/browser</strong> to create your account.
+              </p>
+              <button
+                type="button"
+                onClick={handleResendLink}
+                disabled={sendingOtp}
+                className="btn-primary w-full py-3.5 rounded-xl text-white font-semibold disabled:opacity-50"
+              >
+                {sendingOtp ? 'Sending...' : 'Resend Sign-In Link'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLinkSent(false); setError(''); setNotice(''); }}
+                className="text-link font-medium text-sm"
+              >
+                Change email
+              </button>
+            </div>
+          )}
+
+          {!linkSent && step === 'details' && (
             <form onSubmit={handleDetailsSubmit} className="space-y-5">
               <div>
                 <label className="block text-sm font-medium mb-2">Full Name</label>
@@ -251,7 +346,11 @@ export default function Register() {
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   required
                 />
-                <p className="text-xs text-muted mt-2">A 6-digit verification code will be sent to this email.</p>
+                <p className="text-xs text-muted mt-2">
+                  {isFirebaseConfigured
+                    ? 'A sign-in link will be sent to this email. Clicking it creates your account.'
+                    : 'A 6-digit verification code will be sent to this email.'}
+                </p>
               </div>
 
               <button
@@ -259,7 +358,9 @@ export default function Register() {
                 disabled={sendingOtp}
                 className="btn-primary w-full py-3.5 rounded-xl text-white font-semibold disabled:opacity-50"
               >
-                {sendingOtp ? 'Sending Code...' : 'Send Verification Code'}
+                {sendingOtp
+                  ? (isFirebaseConfigured ? 'Sending Link...' : 'Sending Code...')
+                  : (isFirebaseConfigured ? 'Send Sign-In Link' : 'Send Verification Code')}
               </button>
             </form>
           )}

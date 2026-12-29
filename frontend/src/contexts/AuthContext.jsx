@@ -60,6 +60,16 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+  const registerWithFirebase = async (idToken, name) => {
+    const { data } = await API.post('/auth/firebase-register', { idToken, name });
+    if (data.success) {
+      localStorage.setItem('user', JSON.stringify(data.user));
+      setToken('session');
+      setUser(data.user);
+    }
+    return data;
+  };
+
   const logout = async () => {
     try { await API.post('/auth/logout'); } catch { /* cookie cleared server-side */ }
     localStorage.removeItem('user');
@@ -85,7 +95,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout, updateUser, loadUser, hasAccess }}>
+    <AuthContext.Provider value={{ user, token, loading, login, register, registerWithFirebase, logout, updateUser, loadUser, hasAccess }}>
       {children}
     </AuthContext.Provider>
   );

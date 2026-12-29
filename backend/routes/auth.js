@@ -10,6 +10,7 @@ router.post('/login', authLimiter, authController.login);
 router.post('/register', authLimiter, authController.register);
 router.post('/send-otp', authLimiter, authController.sendOtp);
 router.post('/verify-otp', authLimiter, authController.verifyOtp);
+router.post('/firebase-register', authLimiter, authController.registerWithFirebase);
 
 // Protected routes
 router.use(auth);
