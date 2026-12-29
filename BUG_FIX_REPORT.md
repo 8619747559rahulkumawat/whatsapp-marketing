@@ -75,6 +75,14 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
   - Backend `Content-Disposition` filenames for contacts + group-members exports are timestamped too.
 - **Verification:** stub tests **21/21 pass** — short saved numbers now export, dedupe still collapses +91 variants, second export after adding a contact reflects the new count (4 vs 3), headers verified. Frontend build passes.
 
+## 2026-12-29 — Export still mixed sessions by default; now auto-selects current connected session
+
+- **Report:** user still got mixed numbers in list/export — contacts from previous sessions included alongside the current WhatsApp number's. They want ONLY the currently connected session's contacts, with no manual selection needed.
+- **Root cause:** the WhatsApp Session filter defaulted to `''` (All Sessions). Session scoping (PR #30) only applied when the user manually picked a session from the dropdown, so by default everything was mixed.
+- **Fix:** when the sessions list loads, Contacts now auto-selects the user's **currently connected** session (`status === 'connected'`, synced live from the Baileys socket map in `getSessions`) as the default filter. Because list and export share the same filter, both immediately show only that number's contacts — zero mixing. Safeguards: only the current user's own sessions are considered (admins never get another tenant's session auto-picked), a one-time ref guard means manual dropdown choices (including "All Sessions" and Clear Filters) are never overridden, and if no session is connected the filter stays on All. The connected session is also labelled "— Connected" in the dropdown.
+- **Note:** contacts synced before session-tagging existed remain untagged and live under "No Session (Manual/Import)" until their session re-syncs (auto-sync re-tags on every sync).
+- **Verification:** predicate stub tests **6/6 pass** (own connected picked, first connected wins, admin skips others' sessions, none connected → All, no-user-id fallback, empty list). Frontend build passes.
+
 ## 2026-12-29 — Exported file opened as garbled text; CSV export added
 
 - **Report:** user opened the downloaded export and saw raw binary text (`PK...` bytes) instead of a readable sheet.

@@ -36,8 +36,25 @@ export default function Contacts() {
 
   useEffect(() => { fetchData(); }, [page, search, groupFilter, statusFilter, countryFilter, tagFilter, sourceFilter, sessionFilter]);
 
+  const sessionAutoRef = useRef(false);
   useEffect(() => {
-    API.get('/sessions').then(r => { if (r.data.success) setSessions(r.data.sessions || []); }).catch(() => {});
+    API.get('/sessions').then(r => {
+      if (!r.data.success) return;
+      const list = r.data.sessions || [];
+      setSessions(list);
+      // Default the session filter to the currently connected session so the
+      // list and both exports show ONLY that WhatsApp number's contacts —
+      // never a mix with previous sessions. The user's manual dropdown
+      // choice afterwards is never overridden.
+      if (!sessionAutoRef.current) {
+        sessionAutoRef.current = true;
+        let myId = '';
+        try { myId = JSON.parse(localStorage.getItem('user') || '{}')?._id || ''; } catch {}
+        const mine = myId ? list.filter(s => String(s.userId?._id || s.userId || '') === String(myId)) : list;
+        const connected = mine.find(s => s.status === 'connected');
+        if (connected?.sessionId) setSessionFilter(connected.sessionId);
+      }
+    }).catch(() => {});
   }, []);
 
   const fetchData = async () => {
@@ -251,7 +268,7 @@ export default function Contacts() {
           <select className="input-field" value={sessionFilter} onChange={e => { setSessionFilter(e.target.value); setPage(1); }}>
             <option value="">All Sessions</option>
             {sessions.map(s => (
-              <option key={s.sessionId || s._id} value={s.sessionId}>{s.name || 'Session'} ({s.phoneNumber || s.sessionId})</option>
+              <option key={s.sessionId || s._id} value={s.sessionId}>{s.name || 'Session'} ({s.phoneNumber || s.sessionId}){s.status === 'connected' ? ' — Connected' : ''}</option>
             ))}
             <option value="__none__">No Session (Manual/Import)</option>
           </select>
