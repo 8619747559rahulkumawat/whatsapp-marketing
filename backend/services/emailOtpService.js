@@ -37,6 +37,7 @@ const isDisposableEmail = (email) => {
 // Same condition emailService uses before it can actually send mail.
 const isSmtpConfigured = () => !!(
   process.env.BREVO_API_KEY ||
+  (process.env.MAILJET_API_KEY && process.env.MAILJET_API_SECRET) ||
   (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
 );
 

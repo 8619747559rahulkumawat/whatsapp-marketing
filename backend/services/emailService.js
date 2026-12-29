@@ -108,9 +108,58 @@ const sendViaBrevo = async ({ to, subject, html, text }) => {
   }
 };
 
+// Mailjet HTTPS API transport (fallback when Brevo is not configured).
+// Uses Basic auth with the account API key/secret pair, same HTTPS route
+// as Brevo so it works on hosts that block outbound SMTP ports.
+const sendViaMailjet = async ({ to, subject, html, text }) => {
+  const senderEmail = process.env.MAILJET_FROM || process.env.BREVO_FROM || process.env.SMTP_FROM || process.env.SMTP_USER;
+  if (!senderEmail) {
+    console.error('Email send error: no sender configured (MAILJET_FROM / SMTP_FROM / SMTP_USER)');
+    return { success: false, error: 'No sender configured' };
+  }
+  try {
+    const auth = Buffer.from(`${process.env.MAILJET_API_KEY}:${process.env.MAILJET_API_SECRET}`).toString('base64');
+    const res = await fetch('https://api.mailjet.com/v3.1/send', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        Messages: [
+          {
+            From: {
+              Email: senderEmail,
+              Name: process.env.SMTP_FROM_NAME || 'RSendix.pro'
+            },
+            To: [{ Email: to }],
+            Subject: subject,
+            HTMLPart: html,
+            TextPart: text
+          }
+        ]
+      })
+    });
+    if (!res.ok) {
+      const bodyText = await res.text().catch(() => '');
+      console.error('Email send error (Mailjet):', res.status, bodyText.slice(0, 300));
+      return { success: false, error: `Mailjet API ${res.status}` };
+    }
+    const data = await res.json().catch(() => ({}));
+    console.log('Email sent:', (data.Messages && data.Messages[0] && data.Messages[0].To && data.Messages[0].To[0] && data.Messages[0].To[0].MessageID) || 'mailjet');
+    return { success: true, info: data };
+  } catch (err) {
+    console.error('Email send error:', err.message);
+    return { success: false, error: err.message };
+  }
+};
+
 exports.sendEmail = async ({ to, subject, html, text }) => {
   if (process.env.BREVO_API_KEY) {
     return sendViaBrevo({ to, subject, html, text });
+  }
+  if (process.env.MAILJET_API_KEY && process.env.MAILJET_API_SECRET) {
+    return sendViaMailjet({ to, subject, html, text });
   }
   const transport = await initTransporter();
   if (!transport) {
