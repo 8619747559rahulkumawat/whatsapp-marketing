@@ -19,6 +19,7 @@ const contactSchema = new mongoose.Schema({
   variables: { type: mongoose.Schema.Types.Mixed, default: {} },
   customFields: { type: mongoose.Schema.Types.Mixed, default: {} },
   source: { type: String, default: 'manual' },
+  sessionId: { type: String, default: '' },
   isBlacklisted: { type: Boolean, default: false },
   blacklistReason: { type: String, default: '' },
   messageCount: { type: Number, default: 0 },

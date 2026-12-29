@@ -75,6 +75,17 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
   - Backend `Content-Disposition` filenames for contacts + group-members exports are timestamped too.
 - **Verification:** stub tests **21/21 pass** — short saved numbers now export, dedupe still collapses +91 variants, second export after adding a contact reflects the new count (4 vs 3), headers verified. Frontend build passes.
 
+## 2026-12-29 — Contacts export mixed all sessions; now session-scoped
+
+- **Report:** user exports Contacts but gets numbers from a previous/different WhatsApp number's session — they want only the current session's contacts in the file.
+- **Root cause:** session-synced contacts (`source: 'whatsapp_sync'`) were saved with no session linkage, so contacts from every number ever connected merged into one pool. List/export filters had no way to scope by session.
+- **Fix:**
+  - `Contact.sessionId` field added; the session auto-sync upsert now tags every synced contact with its session (on insert and on re-sync), so re-connecting/syncing the current number tags its contacts correctly while the old number's contacts keep their old tag.
+  - Shared list/export filter builder accepts `sessionId` (exact session, or `__none__` for manual/import/legacy untagged contacts); object-shaped values ignored.
+  - Contacts page gains a **WhatsApp Session** filter (loaded from `GET /sessions`, labelled with name + number). List and export use the identical filter, so the exported file matches exactly what is on screen for the selected session. Default remains "All Sessions" (previous behavior).
+- **Note:** contacts synced before this field existed are untagged until their session syncs again; they appear under "No Session (Manual/Import)" meanwhile.
+- **Verification:** stub tests **8/8 pass** — list/export session scoping, `__none__` pool, no-param legacy behavior, injection guard, combined filters. Frontend build passes.
+
 ## Remaining (owner credentials / live verification only)
 
 - Template Cloud approval sync + SMS/Razorpay/email live checks once keys are added in Render (see `API_SETUP_GUIDE.md`).

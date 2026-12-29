@@ -24,6 +24,8 @@ export default function Contacts() {
   const [countryFilter, setCountryFilter] = useState('');
   const [tagFilter, setTagFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
+  const [sessionFilter, setSessionFilter] = useState('');
+  const [sessions, setSessions] = useState([]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -32,7 +34,11 @@ export default function Contacts() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  useEffect(() => { fetchData(); }, [page, search, groupFilter, statusFilter, countryFilter, tagFilter, sourceFilter]);
+  useEffect(() => { fetchData(); }, [page, search, groupFilter, statusFilter, countryFilter, tagFilter, sourceFilter, sessionFilter]);
+
+  useEffect(() => {
+    API.get('/sessions').then(r => { if (r.data.success) setSessions(r.data.sessions || []); }).catch(() => {});
+  }, []);
 
   const fetchData = async () => {
     try {
@@ -43,6 +49,7 @@ export default function Contacts() {
       if (countryFilter) params.set('country', countryFilter);
       if (tagFilter) params.set('tag', tagFilter);
       if (sourceFilter) params.set('source', sourceFilter);
+      if (sessionFilter) params.set('sessionId', sessionFilter);
       const [contRes, grpRes] = await Promise.all([
         API.get(`/contacts?${params.toString()}`),
         API.get('/contacts/groups')
@@ -105,6 +112,7 @@ export default function Contacts() {
         if (countryFilter) params.country = countryFilter;
         if (tagFilter) params.tag = tagFilter;
         if (sourceFilter) params.source = sourceFilter;
+        if (sessionFilter) params.sessionId = sessionFilter;
       }
       const response = await API.get('/contacts/export', {
         params,
@@ -236,11 +244,21 @@ export default function Contacts() {
             <option value="scrape">Group Scrape</option>
           </select>
         </div>
+        <div>
+          <label className="block text-xs text-gray-400 mb-1">WhatsApp Session</label>
+          <select className="input-field" value={sessionFilter} onChange={e => { setSessionFilter(e.target.value); setPage(1); }}>
+            <option value="">All Sessions</option>
+            {sessions.map(s => (
+              <option key={s.sessionId || s._id} value={s.sessionId}>{s.name || 'Session'} ({s.phoneNumber || s.sessionId})</option>
+            ))}
+            <option value="__none__">No Session (Manual/Import)</option>
+          </select>
+        </div>
         <div className="flex-1 min-w-[130px]">
           <label className="block text-xs text-gray-400 mb-1">Tag</label>
           <input className="input-field" placeholder="e.g. wedding" value={tagFilter} onChange={e => { setTagFilter(e.target.value); setPage(1); }} />
         </div>
-        <button onClick={() => { setGroupFilter(''); setStatusFilter(''); setCountryFilter(''); setTagFilter(''); setSourceFilter(''); setSearchInput(''); setSearch(''); setPage(1); }} className="px-4 py-2 rounded-xl border border-white/10 text-gray-300 text-xs sm:text-sm">Clear Filters</button>
+        <button onClick={() => { setGroupFilter(''); setStatusFilter(''); setCountryFilter(''); setTagFilter(''); setSourceFilter(''); setSessionFilter(''); setSearchInput(''); setSearch(''); setPage(1); }} className="px-4 py-2 rounded-xl border border-white/10 text-gray-300 text-xs sm:text-sm">Clear Filters</button>
       </div>
 
       <div className="glass-card overflow-hidden">
