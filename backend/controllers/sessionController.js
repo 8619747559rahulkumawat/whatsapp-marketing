@@ -257,16 +257,17 @@ const readContactsFromDisk = (sessionId) => {
   if (fs.existsSync(file)) {
     try {
       const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const entries = Object.entries(raw).filter(([jid]) => jid && !jid.includes('@g.us') && !jid.includes('@lid') && !jid.includes('@broadcast'));
+      const entries = Object.entries(raw).filter(([jid]) => jid && !jid.includes('@g.us') && !jid.includes('@broadcast'));
       console.log('[DiskContacts] Found', entries.length, 'contacts in', file);
       return entries.map(([jid, c]) => ({
         phone: jid.split('@')[0] || '',
         name: c.name || c.notify || c.verifiedName || c.pushName || c.fullName || '',
         jid: jid,
+        lid: jid.endsWith('@lid'),
         pushName: c.name || '',
         verifiedName: c.verifiedName || '',
         isBusiness: !!c.business
-      })).filter(c => { const n = c.phone.replace(/[^0-9]/g, ''); return n.length >= 10 && n.length <= 13; });
+      })).filter(c => { const n = c.phone.replace(/[^0-9]/g, ''); return c.lid || (n.length >= 10 && n.length <= 13); });
     } catch (e) {
       console.log('[DiskContacts] Parse error:', e.message);
     }
@@ -338,9 +339,11 @@ const autoSyncContactsToDb = async (sessionId, userId, tenantId) => {
   try {
     const diskContacts = readContactsFromDisk(sessionId);
     console.log('[AutoSync] Disk contacts:', diskContacts.length);
-    for (const c of diskContacts) {
-      if (c.phone) rawContacts.push(c);
-    }
+      for (const c of diskContacts) {
+        // Skip unresolved @lid entries here (their digits are not a phone
+        // number); getAllContacts above already resolves LIDs it can.
+        if (c.phone && !c.lid) rawContacts.push(c);
+      }
   } catch (e) { console.log('[AutoSync] Disk error:', e.message); }
 
   // 5) Extract from sock.chats / store.chats (catches non-saved numbers who've messaged the user)
@@ -421,7 +424,7 @@ const autoSyncContactsToDb = async (sessionId, userId, tenantId) => {
         update: {
           $setOnInsert: { userId, tenantId, phone: c.phoneKey, name: c.name || '', source: 'whatsapp_sync', sessionId, createdAt: new Date() },
           // Always tag with the syncing session so exports can scope to the current number's contacts.
-          $set: { updatedAt: new Date(), sessionId }
+          $set: { updatedAt: new Date(), sessionId, ...(c.name ? { name: c.name } : {}) }
         },
         upsert: true
       }
@@ -446,6 +449,27 @@ const isRealPhone = (jid) => {
   return n.length >= 10 && n.length <= 13;
 };
 
+// Resolve a Baileys JID (PN or @lid) to plain phone digits via the socket's
+// LID mapping. Returns '' when unresolvable. Baileys 7 keys most contacts by
+// @lid, so without this the export only sees the few PN-keyed contacts
+// (the "only 21 numbers, no names" bug).
+const resolveJidToPhone = async (sock, jid) => {
+  if (!jid || typeof jid !== 'string' || jid.includes('@g.us') || jid.includes('@broadcast')) return '';
+  const digits = (s) => String(s || '').split('@')[0].replace(/[^0-9]/g, '');
+  if (jid.endsWith('@s.whatsapp.net')) {
+    const n = digits(jid);
+    return (n.length >= 10 && n.length <= 13) ? n : '';
+  }
+  if (jid.endsWith('@lid')) {
+    try {
+      const pnJid = await sock?.signalRepository?.lidMapping?.getPNForLID?.(jid);
+      const n = digits(pnJid);
+      return (n.length >= 10 && n.length <= 13) ? n : '';
+    } catch { return ''; }
+  }
+  return '';
+};
+
 const collectSessionContacts = async (sessionId, userId) => {
   const results = { sources: {}, all: new Map() };
 
@@ -457,14 +481,14 @@ const collectSessionContacts = async (sessionId, userId) => {
       let entries = [];
       if (sock.contacts instanceof Map) {
         for (const [jid, c] of sock.contacts) {
-          if (jid && !jid.includes('@g.us') && isRealPhone(jid)) entries.push([jid, c]);
+          if (jid && !jid.includes('@g.us') && !jid.includes('@broadcast')) entries.push([jid, c]);
         }
       } else if (typeof sock.contacts === 'object') {
-        entries = Object.entries(sock.contacts).filter(([j]) => j && !j.includes('@g.us') && isRealPhone(j));
+        entries = Object.entries(sock.contacts).filter(([j]) => j && !j.includes('@g.us') && !j.includes('@broadcast'));
       }
       results.sources.socketContacts = entries.length;
       for (const [jid, c] of entries) {
-        const p = jid.split('@')[0];
+        const p = await resolveJidToPhone(sock, jid);
         if (!p || results.all.has(p)) continue;
         const name = c.name || c.notify || c.verifiedName || c.pushName || c.fullName || '';
         console.log('[CollectContacts][Source1:SocketContacts]', { jid, phone: p, name, rawContact: { id: c.id, name: c.name, notify: c.notify, verifiedName: c.verifiedName, pushName: c.pushName, fullName: c.fullName } });
@@ -511,14 +535,14 @@ const collectSessionContacts = async (sessionId, userId) => {
       let entries = [];
       if (store instanceof Map) {
         for (const [jid, c] of store) {
-          if (jid && !jid.includes('@g.us') && isRealPhone(jid)) entries.push([jid, c]);
+          if (jid && !jid.includes('@g.us') && !jid.includes('@broadcast')) entries.push([jid, c]);
         }
       } else if (typeof store === 'object') {
-        entries = Object.entries(store).filter(([j]) => j && !j.includes('@g.us') && isRealPhone(j));
+        entries = Object.entries(store).filter(([j]) => j && !j.includes('@g.us') && !j.includes('@broadcast'));
       }
       results.sources.storeContacts = entries.length;
       for (const [jid, c] of entries) {
-        const p = jid.split('@')[0];
+        const p = await resolveJidToPhone(sock, jid);
         if (!p || results.all.has(p)) continue;
         const name = c.name || c.notify || c.verifiedName || c.pushName || c.fullName || '';
         console.log('[CollectContacts][Source4:StoreContacts]', { jid, phone: p, name, rawContact: { id: c.id, name: c.name, notify: c.notify, verifiedName: c.verifiedName, pushName: c.pushName, fullName: c.fullName } });
@@ -563,10 +587,11 @@ const collectSessionContacts = async (sessionId, userId) => {
 
   // Source 7: contacts.json from disk (persisted by Baileys events)
   try {
+    const sock = whatsappService.sessions?.get?.(sessionId);
     const diskContacts = readContactsFromDisk(sessionId);
     results.sources.diskContacts = diskContacts.length;
     for (const c of diskContacts) {
-      const p = c.phone;
+      const p = c.lid ? await resolveJidToPhone(sock, c.jid) : c.phone;
       if (!p || results.all.has(p) || !isRealPhone(p)) continue;
       results.all.set(p, { name: c.name || '', group: 'WhatsApp Contacts (Disk)', phone: p });
     }
@@ -588,10 +613,11 @@ const collectSessionContacts = async (sessionId, userId) => {
         Promise.race([
           sock.groupMetadata(gid),
           new Promise((_, reject) => setTimeout(() => reject(new Error('groupMetadata timeout')), 5000))
-        ]).then(meta => {
+        ]).then(async meta => {
           for (const p of meta.participants || []) {
             const jid = p.id || p.jid || '';
-            const phone = jid.split('@')[0];
+            const attrPhone = p.phone ? String(p.phone).split('@')[0].replace(/[^0-9]/g, '') : '';
+            const phone = (attrPhone.length >= 10 && attrPhone.length <= 13) ? attrPhone : await resolveJidToPhone(sock, jid);
             if (phone && isRealPhone(phone) && !results.all.has(phone)) {
               const name = p.name || p.pushName || '';
               results.all.set(phone, { name, group: meta.subject || 'WhatsApp Group', phone });
@@ -620,11 +646,11 @@ const collectSessionContacts = async (sessionId, userId) => {
       else if (Array.isArray(sock.chats)) chatJids = [...chatJids, ...sock.chats.map(c => c.id).filter(Boolean)];
       else if (typeof sock.chats === 'object') chatJids = [...chatJids, ...Object.keys(sock.chats)];
     }
-    chatJids = [...new Set(chatJids)].filter(j => j && !j.includes('@g.us') && !j.includes('@broadcast') && isRealPhone(j));
+    chatJids = [...new Set(chatJids)].filter(j => j && !j.includes('@g.us') && !j.includes('@broadcast'));
     results.sources.chatJids = chatJids.length;
     let chatAdded = 0;
     for (const jid of chatJids) {
-      const p = jid.split('@')[0];
+      const p = await resolveJidToPhone(sock, jid);
       if (!p || results.all.has(p)) continue;
       const name = sock?.store?.contacts?.get?.(jid)?.name || sock?.contacts?.get?.(jid)?.name || '';
       results.all.set(p, { name: name || '', group: 'From Chats', phone: p });
@@ -727,6 +753,33 @@ const collectSessionContacts = async (sessionId, userId) => {
     }
     if (enriched > 0) console.log('[CollectContacts] Final enrichment added', enriched, 'names from sock.contacts/store');
   } catch (e) { console.log('[CollectContacts] sock enrichment error:', e.message); }
+
+  // Phase N+3: Enrich empty names from saved DB contacts (same user, ANY session).
+  // Inclusion above is strictly session-scoped; this only borrows the SAVED NAME
+  // for a phone already in the current session's list. DB phone formats vary
+  // (synced docs store last-10, event-synced docs store full digits), so match
+  // by last-10 in memory, preferring the current session's own doc.
+  try {
+    const missing = [...results.all.values()].filter(c => !c.name && c.phone);
+    if (missing.length > 0) {
+      const dbRows = await Contact.find({ userId }).select('phone name sessionId').lean();
+      const byLast10 = new Map();
+      for (const r of dbRows) {
+        const key = String(r.phone || '').replace(/[^0-9]/g, '').slice(-10);
+        if (key.length < 10 || !r.name) continue;
+        const prev = byLast10.get(key);
+        if (!prev || r.sessionId === sessionId) byLast10.set(key, r.name);
+      }
+      let enriched = 0;
+      for (const c of missing) {
+        const key = String(c.phone).replace(/[^0-9]/g, '').slice(-10);
+        const name = byLast10.get(key);
+        if (name) { c.name = name; enriched++; }
+      }
+      if (enriched > 0) console.log('[CollectContacts] Enriched', enriched, 'contacts with saved names from DB');
+      results.sources.dbNameEnriched = enriched;
+    }
+  } catch (e) { console.log('[CollectContacts] DB name enrichment error:', e.message); }
 
   results.total = results.all.size;
   return results;
@@ -897,8 +950,8 @@ exports.exportContacts = async (req, res) => {
       if (sock?.contacts) {
         const entries = sock.contacts instanceof Map ? [...sock.contacts] : typeof sock.contacts === 'object' ? Object.entries(sock.contacts) : [];
         for (const [jid, c] of entries) {
-          if (!jid || !isRealPhone(jid)) continue;
-          const p = jid.split('@')[0];
+          if (!jid || jid.includes('@g.us') || jid.includes('@broadcast')) continue;
+          const p = await resolveJidToPhone(sock, jid);
           if (!p || collected.all.has(p)) continue;
           const name = c.name || c.notify || c.verifiedName || c.pushName || c.fullName || '';
           console.log('[ExportContacts][Phase3:SocketContacts]', { jid, phone: p, name, rawContact: { id: c.id, name: c.name, notify: c.notify, verifiedName: c.verifiedName, pushName: c.pushName, fullName: c.fullName } });
@@ -911,8 +964,8 @@ exports.exportContacts = async (req, res) => {
         const store = sock.store.contacts;
         const entries = store instanceof Map ? [...store] : typeof store === 'object' ? Object.entries(store) : [];
         for (const [jid, c] of entries) {
-          if (!jid || !isRealPhone(jid)) continue;
-          const p = jid.split('@')[0];
+          if (!jid || jid.includes('@g.us') || jid.includes('@broadcast')) continue;
+          const p = await resolveJidToPhone(sock, jid);
           if (!p || collected.all.has(p)) continue;
           const name = c.name || c.notify || c.verifiedName || c.pushName || c.fullName || '';
           console.log('[ExportContacts][Phase3:StoreContacts]', { jid, phone: p, name, rawContact: { id: c.id, name: c.name, notify: c.notify, verifiedName: c.verifiedName, pushName: c.pushName, fullName: c.fullName } });

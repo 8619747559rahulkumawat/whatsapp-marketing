@@ -1803,13 +1803,38 @@ const getAllContacts = async (sessionId) => {
       return n.length >= 10 && n.length <= 13;
     };
 
+    // Baileys 7 keys most contacts by @lid; resolve them to phone numbers via
+    // the signal repository LID mapping so the FULL address book is visible
+    // (previously only the few PN-keyed contacts survived the length filter).
+    const pnCache = new Map();
+    const resolveEntryPhone = async (jid) => {
+      if (!jid || jid.includes('@g.us')) return '';
+      if (jid.endsWith('@lid')) {
+        if (pnCache.has(jid)) return pnCache.get(jid);
+        let pn = '';
+        try {
+          const pnJid = await sock?.signalRepository?.lidMapping?.getPNForLID?.(jid);
+          const d = String(pnJid || '').split('@')[0].replace(/[^0-9]/g, '');
+          if (d.length >= 10 && d.length <= 13) pn = d;
+        } catch { /* LID mapping unavailable */ }
+        pnCache.set(jid, pn);
+        return pn;
+      }
+      const d = jid.split('@')[0].replace(/[^0-9]/g, '');
+      return (d.length >= 10 && d.length <= 13) ? d : '';
+    };
+
     // Source A: Event-driven sessionsContactMap (populated by messaging-history.set — FULL address book)
     const eventMap = sessionsContactMap.get(sessionId);
     if (eventMap && eventMap.size > 0) {
       let added = 0;
       for (const [jid, c] of eventMap) {
-        if (jid && !jid.includes('@g.us') && isRealPhone(jid) && !combined.has(jid)) {
-          combined.set(jid, c);
+        if (!jid || jid.includes('@g.us')) continue;
+        const phone = await resolveEntryPhone(jid);
+        if (!phone) continue;
+        const pnJid = `${phone}@s.whatsapp.net`;
+        if (!combined.has(pnJid)) {
+          combined.set(pnJid, { ...c, id: pnJid });
           added++;
         }
       }
@@ -1819,31 +1844,19 @@ const getAllContacts = async (sessionId) => {
     // Source B: Direct read from sock.contacts (auth state — partial but may have richer names)
     if (sock?.contacts) {
       let added = 0;
-      if (sock.contacts instanceof Map) {
-        for (const [jid, c] of sock.contacts) {
-          if (jid && !jid.includes('@g.us') && isRealPhone(jid)) {
-            if (combined.has(jid)) {
-              const ex = combined.get(jid);
-              if (c.name && !ex.name) ex.name = c.name;
-              if (c.notify && !ex.notify) ex.notify = c.notify;
-            } else {
-              combined.set(jid, c);
-              added++;
-            }
-          }
-        }
-      } else if (typeof sock.contacts === 'object') {
-        for (const [jid, c] of Object.entries(sock.contacts)) {
-          if (jid && !jid.includes('@g.us') && isRealPhone(jid)) {
-            if (combined.has(jid)) {
-              const ex = combined.get(jid);
-              if (c.name && !ex.name) ex.name = c.name;
-              if (c.notify && !ex.notify) ex.notify = c.notify;
-            } else {
-              combined.set(jid, c);
-              added++;
-            }
-          }
+      const sockEntries = sock.contacts instanceof Map ? [...sock.contacts.entries()] : Object.entries(sock.contacts);
+      for (const [jid, c] of sockEntries) {
+        if (!jid || jid.includes('@g.us')) continue;
+        const phone = await resolveEntryPhone(jid);
+        if (!phone) continue;
+        const pnJid = `${phone}@s.whatsapp.net`;
+        if (combined.has(pnJid)) {
+          const ex = combined.get(pnJid);
+          if (c.name && !ex.name) ex.name = c.name;
+          if (c.notify && !ex.notify) ex.notify = c.notify;
+        } else {
+          combined.set(pnJid, { ...c, id: pnJid });
+          added++;
         }
       }
       console.log(`[getAllContacts] ${sessionId}: ${added} extra from sock.contacts`);
@@ -1856,8 +1869,12 @@ const getAllContacts = async (sessionId) => {
         const persisted = JSON.parse(fs.readFileSync(contactFile, 'utf8'));
         let added = 0;
         for (const [jid, c] of Object.entries(persisted)) {
-          if (jid && !jid.includes('@g.us') && isRealPhone(jid) && !combined.has(jid)) {
-            combined.set(jid, c);
+          if (!jid || jid.includes('@g.us')) continue;
+          const phone = await resolveEntryPhone(jid);
+          if (!phone) continue;
+          const pnJid = `${phone}@s.whatsapp.net`;
+          if (!combined.has(pnJid)) {
+            combined.set(pnJid, { ...c, id: pnJid });
             added++;
           }
         }
