@@ -115,7 +115,7 @@ export default function Register() {
       try {
         await sendFirebaseLink();
       } catch (err) {
-        setError('Could not send the sign-in link. Please check the email address and try again.');
+        setError(`Could not send the sign-in link (${err?.code || 'unknown error'}). Please try again.`);
       } finally {
         setSendingOtp(false);
       }
