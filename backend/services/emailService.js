@@ -4,8 +4,29 @@ try {
 } catch { console.warn('[Email] nodemailer not installed - email sending disabled'); }
 
 let transporter = null;
+let transporterPromise = null;
 
 const transporterReady = () => !!transporter;
+
+// Some hosts (e.g. Render) have no usable IPv6 route, so connecting to a
+// hostname that resolves to an AAAA record first fails with ENETUNREACH
+// even though IPv4 SMTP would work. Resolve the A (IPv4) record ourselves
+// and connect to the IP directly, keeping the original hostname as the
+// TLS servername so certificate validation still applies.
+const resolveHostIpv4 = async (host) => {
+  const net = require('net');
+  const dns = require('dns');
+  try {
+    if (net.isIP(host)) return { host, servername: undefined };
+    const addresses = await dns.promises.resolve4(host);
+    if (addresses && addresses.length) {
+      return { host: addresses[0], servername: host };
+    }
+  } catch (err) {
+    console.warn('[Email] IPv4 resolve failed, using hostname:', err.message);
+  }
+  return { host, servername: undefined };
+};
 
 const initTransporter = () => {
   if (transporter) return Promise.resolve(transporter);
@@ -14,23 +35,32 @@ const initTransporter = () => {
     console.warn('[Email] SMTP not fully configured (SMTP_HOST, SMTP_USER, SMTP_PASS required)');
     return Promise.resolve(null);
   }
-  transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: parseInt(process.env.SMTP_PORT) || 587,
-    secure: process.env.SMTP_SECURE === 'true',
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS
-    }
-  });
-  return transporter.verify().then(() => {
-    console.log('[Email] SMTP connection verified');
-    return transporter;
-  }).catch((err) => {
-    console.warn('[Email] SMTP verification failed:', err.message);
-    transporter = null;
-    return null;
-  });
+  if (!transporterPromise) {
+    transporterPromise = (async () => {
+      try {
+        const { host, servername } = await resolveHostIpv4(process.env.SMTP_HOST);
+        const transport = nodemailer.createTransport({
+          host,
+          ...(servername ? { servername } : {}),
+          port: parseInt(process.env.SMTP_PORT) || 587,
+          secure: process.env.SMTP_SECURE === 'true',
+          auth: {
+            user: process.env.SMTP_USER,
+            pass: process.env.SMTP_PASS
+          }
+        });
+        await transport.verify();
+        console.log('[Email] SMTP connection verified');
+        transporter = transport;
+        return transporter;
+      } catch (err) {
+        console.warn('[Email] SMTP verification failed:', err.message);
+        transporterPromise = null;
+        return null;
+      }
+    })();
+  }
+  return transporterPromise;
 };
 
 // Initialize immediately but don't block
