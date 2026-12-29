@@ -301,6 +301,13 @@ exports.registerWithFirebase = async (req, res) => {
     if (!name) {
       return res.status(400).json({ success: false, message: 'Full name is required' });
     }
+    const password = req.body?.password ? String(req.body.password) : null;
+    if (password) {
+      const strengthError = validatePasswordStrength(password);
+      if (strengthError) {
+        return res.status(400).json({ success: false, message: strengthError });
+      }
+    }
     const { email } = await firebaseTokenService.verifyFirebaseIdToken(req.body?.idToken);
     if (!emailOtpService.isValidEmail(email)) {
       return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
@@ -310,13 +317,26 @@ exports.registerWithFirebase = async (req, res) => {
     }
     const exists = await User.findOne({ email }).populate('tenantId');
     if (exists) {
-      // Returning user: the verified email link acts as a login, so they
-      // are never locked out for not knowing the auto-generated password.
+      if (password) {
+        // Registration-completion call: only accounts that still have the
+        // auto-generated password (mustChangePassword, e.g. created before
+        // the password step existed) may claim it this way.
+        if (!exists.mustChangePassword) {
+          return res.status(400).json({ success: false, message: 'Email already registered. Please login with your password.' });
+        }
+        exists.password = password;
+        exists.mustChangePassword = false;
+        await exists.save();
+        return res.status(201).json({ success: true, message: 'Password set successfully. Please login.', isNewUser: false });
+      }
+      // Returning user without a password in the call: the verified email
+      // link acts as a login, so they are never locked out.
       const token = generateToken(exists);
       setAuthCookie(res, token);
       return res.json({
         success: true,
         message: 'Login successful',
+        isNewUser: false,
         token,
         user: {
           _id: exists._id,
@@ -330,6 +350,11 @@ exports.registerWithFirebase = async (req, res) => {
           plan: exists.tenantId?.plan || 'free'
         }
       });
+    }
+    if (!password) {
+      // Email verified, account not created yet: the client now shows the
+      // create-password step and resubmits with the chosen password.
+      return res.json({ success: true, message: 'Email verified. Please set a password.', isNewUser: true, email });
     }
     const Setting = require('../models/Setting');
     const regSetting = await Setting.findOne({ key: 'registrationOpen' });
@@ -348,24 +373,24 @@ exports.registerWithFirebase = async (req, res) => {
         limits: { contacts: 100, messagesPerDay: 100, users: 1 }
       }
     });
-    const userPassword = generatePassword();
     const user = await User.create({
       name,
       email,
       phone: '',
       businessName: '',
-      password: userPassword,
+      password,
+      mustChangePassword: false,
       role: 'user',
       credits: defaultCredits,
       tenantId: tenant._id,
       apiKey: generateApiKey()
     });
-    const token = generateToken(user);
-    setAuthCookie(res, token);
+    // No session here: the client sends the user to the login page to sign
+    // in with the email + password they just chose.
     return res.status(201).json({
       success: true,
       message: 'Registration successful',
-      token,
+      isNewUser: true,
       user: {
         _id: user._id,
         name: user.name,
@@ -374,7 +399,7 @@ exports.registerWithFirebase = async (req, res) => {
         businessName: user.businessName,
         role: user.role,
         credits: user.credits,
-        mustChangePassword: true,
+        mustChangePassword: false,
         plan: tenant.plan
       }
     });

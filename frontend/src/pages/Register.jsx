@@ -21,6 +21,7 @@ export default function Register() {
   const [loading, setLoading] = useState(false);
   const [sendingOtp, setSendingOtp] = useState(false);
   const [linkSent, setLinkSent] = useState(false);
+  const [verifiedToken, setVerifiedToken] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -43,6 +44,15 @@ export default function Register() {
         if (!result || cancelled) return;
         const pendingName = localStorage.getItem('rsendix_pending_name') || '';
         const data = await registerWithFirebase(result.idToken, pendingName);
+        if (data?.isNewUser) {
+          // Email verified but no account yet: show the create-password
+          // step instead of logging straight in.
+          setVerifiedToken(result.idToken);
+          setForm((prev) => ({ ...prev, name: pendingName, email: result.email }));
+          setStep('password');
+          setNotice('Email verified! Now create your password.');
+          return;
+        }
         localStorage.removeItem('rsendix_pending_name');
         localStorage.removeItem('rsendix_pending_email');
         if (data?.success) {
@@ -165,7 +175,7 @@ export default function Register() {
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (otpRequired && !/^\d{6}$/.test(otpCode.trim())) {
+    if (!isFirebaseConfigured && otpRequired && !/^\d{6}$/.test(otpCode.trim())) {
       setError('Please verify your email with the code first');
       setStep('otp');
       return;
@@ -192,6 +202,19 @@ export default function Register() {
     }
     setLoading(true);
     try {
+      if (isFirebaseConfigured && verifiedToken) {
+        const pendingName = localStorage.getItem('rsendix_pending_name') || form.name.trim();
+        const pendingEmail = localStorage.getItem('rsendix_pending_email') || form.email.trim();
+        const data = await registerWithFirebase(verifiedToken, pendingName, form.password);
+        if (data?.success) {
+          localStorage.removeItem('rsendix_pending_name');
+          localStorage.removeItem('rsendix_pending_email');
+          setSuccess({ email: pendingEmail });
+        } else {
+          setError(data?.message || 'Registration failed. Please try again.');
+        }
+        return;
+      }
       const res = await register(
         form.name.trim(),
         form.email.trim(),
@@ -242,7 +265,7 @@ export default function Register() {
     );
   }
 
-  const stepNumber = step === 'details' ? 1 : step === 'otp' ? 2 : (otpRequired ? 3 : 2);
+  const stepNumber = step === 'details' ? 1 : step === 'otp' ? 2 : (isFirebaseConfigured ? 2 : (otpRequired ? 3 : 2));
   const totalSteps = isFirebaseConfigured ? 2 : (otpRequired ? 3 : 2);
 
   return (
@@ -416,7 +439,7 @@ export default function Register() {
 
           {step === 'password' && (
             <form onSubmit={handlePasswordSubmit} className="space-y-5">
-              {otpRequired && (
+              {(otpRequired || isFirebaseConfigured) && (
                 <p className="text-sm text-green-700">✓ Email verified: <strong>{form.email}</strong></p>
               )}
               <div>
@@ -453,7 +476,7 @@ export default function Register() {
                 {loading ? 'Creating Account...' : 'Create Account'}
               </button>
 
-              {otpRequired && (
+              {otpRequired && !isFirebaseConfigured && (
                 <button
                   type="button"
                   onClick={() => { setStep('otp'); setError(''); }}

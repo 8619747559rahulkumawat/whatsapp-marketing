@@ -60,9 +60,11 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
-  const registerWithFirebase = async (idToken, name) => {
-    const { data } = await API.post('/auth/firebase-register', { idToken, name });
-    if (data.success) {
+  const registerWithFirebase = async (idToken, name, password) => {
+    const { data } = await API.post('/auth/firebase-register', { idToken, name, ...(password ? { password } : {}) });
+    // Only the no-password call for an existing account is a login. The
+    // isNewUser check and the create-password call must not start a session.
+    if (data.success && !data.isNewUser && !password) {
       localStorage.setItem('user', JSON.stringify(data.user));
       setToken('session');
       setUser(data.user);
