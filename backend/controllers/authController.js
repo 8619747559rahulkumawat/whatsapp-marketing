@@ -308,9 +308,28 @@ exports.registerWithFirebase = async (req, res) => {
     if (emailOtpService.isDisposableEmail(email)) {
       return res.status(400).json({ success: false, message: 'Temporary/disposable emails are not allowed. Please use a real email address.' });
     }
-    const exists = await User.findOne({ email });
+    const exists = await User.findOne({ email }).populate('tenantId');
     if (exists) {
-      return res.status(400).json({ success: false, message: 'Email already registered. Please login.' });
+      // Returning user: the verified email link acts as a login, so they
+      // are never locked out for not knowing the auto-generated password.
+      const token = generateToken(exists);
+      setAuthCookie(res, token);
+      return res.json({
+        success: true,
+        message: 'Login successful',
+        token,
+        user: {
+          _id: exists._id,
+          name: exists.name,
+          email: exists.email,
+          phone: exists.phone,
+          businessName: exists.businessName,
+          role: exists.role,
+          credits: exists.credits,
+          mustChangePassword: !!exists.mustChangePassword,
+          plan: exists.tenantId?.plan || 'free'
+        }
+      });
     }
     const Setting = require('../models/Setting');
     const regSetting = await Setting.findOne({ key: 'registrationOpen' });
@@ -408,10 +427,10 @@ exports.updateProfile = async (req, res) => {
 exports.changePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword) {
-      return res.status(400).json({ success: false, message: 'Current and new password required' });
+    if (!newPassword) {
+      return res.status(400).json({ success: false, message: 'New password required' });
     }
-    if (currentPassword === newPassword) {
+    if (currentPassword && currentPassword === newPassword) {
       return res.status(400).json({ success: false, message: 'New password must be different from current password' });
     }
     const strengthError = validatePasswordStrength(newPassword);
@@ -419,9 +438,17 @@ exports.changePassword = async (req, res) => {
       return res.status(400).json({ success: false, message: strengthError });
     }
     const user = await User.findById(req.user._id);
-    const isMatch = await user.comparePassword(currentPassword);
-    if (!isMatch) {
-      return res.status(400).json({ success: false, message: 'Current password incorrect' });
+    // Email-link signups have an auto-generated password they never saw
+    // (mustChangePassword). Their authenticated session is proof enough to
+    // set their own password, so only ask for the current one otherwise.
+    if (!user.mustChangePassword) {
+      if (!currentPassword) {
+        return res.status(400).json({ success: false, message: 'Current password required' });
+      }
+      const isMatch = await user.comparePassword(currentPassword);
+      if (!isMatch) {
+        return res.status(400).json({ success: false, message: 'Current password incorrect' });
+      }
     }
     user.password = newPassword;
     user.mustChangePassword = false;
