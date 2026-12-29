@@ -266,7 +266,8 @@ export default function Contacts() {
         <div>
           <label className="block text-xs text-gray-400 mb-1">WhatsApp Session</label>
           <select className="input-field" value={sessionFilter} onChange={e => { setSessionFilter(e.target.value); setPage(1); }}>
-            <option value="">All Sessions</option>
+            <option value="">Current Connected Session</option>
+            <option value="__all__">All Sessions</option>
             {sessions.map(s => (
               <option key={s.sessionId || s._id} value={s.sessionId}>{s.name || 'Session'} ({s.phoneNumber || s.sessionId}){s.status === 'connected' ? ' — Connected' : ''}</option>
             ))}

@@ -75,6 +75,17 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
   - Backend `Content-Disposition` filenames for contacts + group-members exports are timestamped too.
 - **Verification:** stub tests **21/21 pass** — short saved numbers now export, dedupe still collapses +91 variants, second export after adding a contact reflects the new count (4 vs 3), headers verified. Frontend build passes.
 
+## 2026-12-29 — Export gave previous session's numbers; session scoping now enforced server-side by default
+
+- **Report:** user exported 654 contacts and all of them were the OLD session's numbers, despite the frontend auto-select from the previous fix. They want ONLY the currently connected session's numbers exported — nothing from previous sessions.
+- **Root cause:** the frontend auto-select ran once on page load and only fired when a session already showed `connected` at that instant. Right after a server restart the socket is `connecting`, so nothing was selected, the filter stayed on All Sessions, and the export contained the previous session's contacts. A one-shot frontend default is inherently fragile.
+- **Fix (server-enforced, no user action needed):**
+  - `buildContactListFilter` is now async. When no `sessionId` is passed, the server resolves the user's current session itself (`resolveCurrentSessionId`): the most recently active own session with a live linked Baileys socket, falling back to the most recently updated own session (socket still restoring). List and export are both scoped to it — previous sessions' numbers can no longer appear by default, even from a stale browser tab.
+  - Explicit choices still work: a specific session id, `__none__` (untagged pool), and new `__all__` (deliberate All Sessions). Admins/super_admins are exempt from the default (they see all tenants' contacts plus can pick any session explicitly).
+  - Frontend dropdown now reads "Current Connected Session" (default, sends nothing → server default), "All Sessions" (sends `__all__`), plus per-session and No Session options. Clear Filters returns to the current-session default.
+  - **Date Added fix:** export rows now fall back `createdAt → updatedAt → _id timestamp`, so the column is no longer blank for legacy contacts.
+- **Verification:** stub test loading the **real** `contactController` with stubbed model layer — **8/8 pass**: live-connected session wins over list order, most-recent fallback, `__all__` unscoped, specific id passthrough, `__none__` pool, no-sessions unscoped, admin exempt, date fallback from `_id`. `node --check` OK; frontend build passes.
+
 ## 2026-12-29 — Export still mixed sessions by default; now auto-selects current connected session
 
 - **Report:** user still got mixed numbers in list/export — contacts from previous sessions included alongside the current WhatsApp number's. They want ONLY the currently connected session's contacts, with no manual selection needed.

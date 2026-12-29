@@ -13,7 +13,25 @@ const { Readable } = require('stream');
 // Supports: search, groupId, tag, status (active|opted_out), source, country (phone prefix digits), from/to dates.
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const buildContactListFilter = (req, baseFilter = {}) => {
+// Resolve the user's CURRENT WhatsApp session server-side: their most recently
+// active session that has a live linked socket; falling back to their most
+// recently updated session (e.g. socket still restoring after a restart).
+// Returns null when the user has no sessions (manual-only contacts stay visible).
+const resolveCurrentSessionId = async (userId) => {
+  try {
+    const sessions = await Session.find({ userId }).sort({ updatedAt: -1, createdAt: -1 }).lean();
+    if (!sessions.length) return null;
+    for (const s of sessions) {
+      const sock = whatsappService.sessions?.get?.(s.sessionId);
+      if (sock && sock.user) return s.sessionId;
+    }
+    return sessions[0].sessionId || null;
+  } catch {
+    return null;
+  }
+};
+
+const buildContactListFilter = async (req, baseFilter = {}) => {
   const q = req.query || {};
   const filter = { ...baseFilter };
   if (typeof q.groupId === 'string' && q.groupId && mongoose.Types.ObjectId.isValid(q.groupId)) {
@@ -36,12 +54,21 @@ const buildContactListFilter = (req, baseFilter = {}) => {
   }
   if (typeof q.sessionId === 'string' && q.sessionId.trim()) {
     const sid = q.sessionId.trim().slice(0, 100);
-    if (sid === '__none__') {
+    if (sid === '__all__') {
+      // Explicit "All Sessions" choice — no session scoping.
+    } else if (sid === '__none__') {
       // Contacts not tagged to any WhatsApp session (manual/import/scrape/legacy).
       filter.sessionId = { $in: ['', null] };
     } else {
       filter.sessionId = sid;
     }
+  } else if (req.user && req.user._id && !['admin', 'super_admin'].includes(req.user.role)) {
+    // No session chosen (default view): scope to the user's CURRENT session so
+    // list + export only ever show the connected WhatsApp number's contacts —
+    // previous sessions' numbers never mix in. Explicit "__all__", a specific
+    // session id, or "__none__" bypass this default.
+    const defaultSessionId = await resolveCurrentSessionId(req.user._id);
+    if (defaultSessionId) filter.sessionId = defaultSessionId;
   }
   if (typeof q.country === 'string' && /^\d{1,3}$/.test(q.country.trim())) {
     filter.phone = new RegExp(`^\\+?${q.country.trim()}\\d`);
@@ -59,7 +86,7 @@ const buildContactListFilter = (req, baseFilter = {}) => {
 exports.getContacts = async (req, res) => {
   try {
     const isAdmin = ['admin', 'super_admin'].includes(req.user.role);
-    const filter = buildContactListFilter(req, isAdmin ? {} : { userId: req.user._id });
+    const filter = await buildContactListFilter(req, isAdmin ? {} : { userId: req.user._id });
     const { skip, limit, page } = calculatePagination(req.query.page, req.query.limit);
     const contacts = await Contact.find(filter)
       .populate('groups', 'name')
@@ -284,7 +311,7 @@ exports.exportContacts = async (req, res) => {
   try {
     const format = normalizeExportFormat(req.query.format || req.params.format);
     const isAdminUser = ['admin', 'super_admin'].includes(req.user.role);
-    const filter = buildContactListFilter(req, isAdminUser ? {} : { userId: req.user._id });
+    const filter = await buildContactListFilter(req, isAdminUser ? {} : { userId: req.user._id });
 
     // Optional selected-contacts export: ?ids=<mongoId,mongoId,...>
     const rawIds = String(req.query.ids || '').trim();
@@ -307,7 +334,7 @@ exports.exportContacts = async (req, res) => {
       phone: c.phone || '',
       source: c.source || 'CRM Contacts',
       group: 'CRM Contacts',
-      dateAdded: c.createdAt || '',
+      dateAdded: c.createdAt || c.updatedAt || (c._id && typeof c._id.getTimestamp === 'function' ? c._id.getTimestamp() : ''),
       address: c.address || c.city || '',
       admin: '-',
       sessionId: '',
