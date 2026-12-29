@@ -62,11 +62,13 @@ const buildContactListFilter = async (req, baseFilter = {}) => {
     } else {
       filter.sessionId = sid;
     }
-  } else if (req.user && req.user._id && !['admin', 'super_admin'].includes(req.user.role)) {
+  } else if (req.user && req.user._id) {
     // No session chosen (default view): scope to the user's CURRENT session so
     // list + export only ever show the connected WhatsApp number's contacts —
     // previous sessions' numbers never mix in. Explicit "__all__", a specific
-    // session id, or "__none__" bypass this default.
+    // session id, or "__none__" bypass this default. The resolver only ever
+    // returns the requester's OWN sessions, so this is safe for admins too
+    // (they can still pick "All Sessions" explicitly).
     const defaultSessionId = await resolveCurrentSessionId(req.user._id);
     if (defaultSessionId) filter.sessionId = defaultSessionId;
   }

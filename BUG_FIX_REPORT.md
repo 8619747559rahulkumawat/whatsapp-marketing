@@ -75,6 +75,16 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
   - Backend `Content-Disposition` filenames for contacts + group-members exports are timestamped too.
 - **Verification:** stub tests **21/21 pass** — short saved numbers now export, dedupe still collapses +91 variants, second export after adding a contact reflects the new count (4 vs 3), headers verified. Frontend build passes.
 
+## 2026-12-29 — Sessions-page "Export Contacts" button exported ALL sessions' contacts (the actual bug)
+
+- **Report:** user (Super Admin, connected session visible in screenshot) kept getting the old/mixed 654 numbers no matter how many Contacts-page fixes shipped. His CSV showed every row as Source = "Saved Contacts" with blank Date Added.
+- **Root cause (found via his screenshot):** he exports from the **WhatsApp Sessions page card button** (`GET /sessions/:id/export` → `sessionController.exportContacts` → `collectSessionContacts`), not the Contacts page. Its Source 5 queried `Contact.find({ userId })` — **by user only, no sessionId** — dumping every contact ever saved under that user (all previous sessions) into every session's export. Source 6 (scrape imports) had the same flaw. Contacts-page fixes never touched this path.
+- **Fix:**
+  - Source 5 now queries `{ userId, sessionId }` and Source 6 `{ userId, sessionId, source: 'scrape' }` — DB rows in a session export are strictly that session's. (Live socket/store/disk/group sources were already session-scoped by construction, and the button only renders for connected sessions.)
+  - Both DB sources now carry `dateAdded` (createdAt → updatedAt), also enriching live-sourced rows instead of leaving the column blank.
+  - Server-side Contacts default (previous fix) no longer exempts admins/super_admins: the resolver only ever returns the requester's OWN sessions, so an operator-admin is scoped to their own connected session by default too; "All Sessions" (`__all__`) remains the explicit bypass.
+- **Verification:** stub test driving the **real** `sessionController.exportContacts` against a fake DB — **6/6 pass**: only requested session's contacts exported, old-session/untagged/other-user contacts excluded, every DB query carries `sessionId`, dateAdded carried. Updated Contacts-default suite still **8/8** (admin case now expects own-session scoping). `node --check` OK on both controllers.
+
 ## 2026-12-29 — Export gave previous session's numbers; session scoping now enforced server-side by default
 
 - **Report:** user exported 654 contacts and all of them were the OLD session's numbers, despite the frontend auto-select from the previous fix. They want ONLY the currently connected session's numbers exported — nothing from previous sessions.
