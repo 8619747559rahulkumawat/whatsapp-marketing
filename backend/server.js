@@ -116,11 +116,14 @@ app.use(require('helmet')({
       defaultSrc: ["'self'"],
       // Razorpay Checkout (checkout.js + its iframe/API calls) must be
       // allowed or the payment popup is blocked in production.
+      // Firebase Auth (email-link sign-in) calls identitytoolkit/securetoken
+      // from the browser; without these in connectSrc the sign-in link
+      // request is blocked by CSP (auth/network-request-failed).
       scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
-      styleSrc: ["'self'", "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
       imgSrc: ["'self'", 'data:', 'blob:', 'https://checkout.razorpay.com'],
-      connectSrc: ["'self'", 'ws:', 'wss:', 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
-      fontSrc: ["'self'", 'data:'],
+      connectSrc: ["'self'", 'ws:', 'wss:', 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://www.googleapis.com'],
+      fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
       frameSrc: ["'self'", 'https://checkout.razorpay.com', 'https://api.razorpay.com'],
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"]
