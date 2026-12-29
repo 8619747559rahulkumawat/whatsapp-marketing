@@ -29,6 +29,7 @@ const AdminDashboard = lazyWithRetry(() => import('./pages/AdminDashboard'));
 const AdminUsers = lazyWithRetry(() => import('./pages/AdminUsers'));
 const Settings = lazyWithRetry(() => import('./pages/Settings'));
 const Support = lazyWithRetry(() => import('./pages/Support'));
+const Tickets = lazyWithRetry(() => import('./pages/Tickets'));
 const LiveChat = lazyWithRetry(() => import('./pages/LiveChat'));
 const ApiDocs = lazyWithRetry(() => import('./pages/ApiDocs'));
 const Templates = lazyWithRetry(() => import('./pages/Templates'));
@@ -131,6 +132,7 @@ export default function App() {
           <Route path="/compliance" element={<Compliance />} />
           <Route path="/api-docs" element={<ApiDocs />} />
           <Route path="/support" element={<Support />} />
+          <Route path="/tickets" element={<Tickets />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/auto-reply" element={<AutoReply />} />
           <Route path="/cleanup" element={<Cleanup />} />

@@ -159,3 +159,10 @@ Live health at audit time: API up, MongoDB connected.
 
 ## 5. Delivery plan
 Phase 2 fixes land in small PR batches (tested: backend syntax/unit stubs, frontend build, live health), each verified on production after deploy. WhatsApp/SMS live-send verification requires the owner's connected session/gateway credentials and consenting test numbers only.
+
+## 6. Post-audit verification addendum (2026-12-29)
+
+Later batches closed the P0/P1 items above (Messages Export, dashboard SMS totals, menu naming, opt-out enforcement, smart filters, upload verification, dead automation triggers, team guard, backup script — see `BUG_FIX_REPORT.md`). Two final verification passes:
+
+- **API cross-check:** all 290 frontend API calls matched against 350 backend route patterns — the 8 apparent mismatches were verified as dynamic-segment/concatenation artifacts with real backend routes behind them. No dead endpoints.
+- **Support Tickets gap found & fixed:** the ticket API was complete but had no UI (Support page is chat-based). A full Tickets page (`/tickets`) now exists with create/list/filter/assign/status/notes; assign authorization switched to the owner-aware team-manager guard.

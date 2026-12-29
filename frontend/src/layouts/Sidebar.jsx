@@ -45,6 +45,7 @@ const userNav = [
   { path: '/compliance', label: 'Compliance', icon: HiOutlineCheckCircle },
   { path: '/api-docs', label: 'API Docs', icon: HiOutlineCode },
   { path: '/support', label: 'Support', icon: FaWhatsapp },
+  { path: '/tickets', label: 'Support Tickets', icon: HiOutlineClipboardList },
   { path: '/settings', label: 'Settings', icon: HiOutlineCog },
   { path: '/auto-reply', label: 'Auto Reply', icon: HiOutlineSwitchHorizontal },
   { path: '/follow-up', label: 'Follow-up', icon: HiOutlineRefresh },
