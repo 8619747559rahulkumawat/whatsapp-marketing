@@ -166,8 +166,10 @@ export default function Settings() {
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="glass-card p-4 sm:p-6 max-w-lg">
           <form onSubmit={handlePasswordChange} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Current Password</label>
-              <input type="password" className="input-field" value={password.currentPassword} onChange={e => setPassword({ ...password, currentPassword: e.target.value })} required />
+              <label className="block text-sm font-medium text-gray-300 mb-2">
+                Current Password{user?.mustChangePassword ? ' (skip — first time setting your password)' : ''}
+              </label>
+              <input type="password" className="input-field" value={password.currentPassword} onChange={e => setPassword({ ...password, currentPassword: e.target.value })} required={!user?.mustChangePassword} />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">New Password</label>
