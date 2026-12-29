@@ -75,6 +75,16 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
   - Backend `Content-Disposition` filenames for contacts + group-members exports are timestamped too.
 - **Verification:** stub tests **21/21 pass** — short saved numbers now export, dedupe still collapses +91 variants, second export after adding a contact reflects the new count (4 vs 3), headers verified. Frontend build passes.
 
+## 2026-12-29 — Export gave only 21 numbers without names (Baileys @lid contacts dropped everywhere)
+
+- **Report:** after the session-scoping fix, the current session's export contained only **21 numbers and no names**. User wants the numbers **as saved in that phone, with their saved names**.
+- **Root cause:** Baileys 7 keys most contacts by `@lid` JIDs. Everywhere contacts were collected — `whatsappService.getAllContacts` (event map / sock.contacts / contacts.json), `collectSessionContacts` Sources 1/4/7/8/9, export Phase 3, and the disk reader — entries were filtered to PN JIDs of 10–13 digits, silently dropping all `@lid` contacts. The ~21 survivors were PN-keyed live entries whose saved names Baileys doesn't carry, and auto-sync never updated names on existing DB docs (`$set` had no `name`), so nothing filled them in.
+- **Fix:**
+  - **LID→PN resolution** added wherever contacts are read: `resolveEntryPhone` in `getAllContacts` (all three sources, cached per call) and `resolveJidToPhone` in `sessionController` (collect Sources 1/4/7/8/9, export Phase 3), using `sock.signalRepository.lidMapping.getPNForLID` — the same API already used by the event-driven contact sync. Unresolvable LIDs are skipped. Disk `contacts.json` entries now keep `@lid` rows flagged `lid:true` so they can be resolved instead of dropped (auto-sync's disk loop skips unresolved LIDs since `getAllContacts` covers resolution).
+  - **Saved-name enrichment (Phase N+3):** rows still missing a name borrow it from the user's saved DB contacts (any session) matched by last-10 digits — DB stores both last-10 (auto-sync) and full-digit (event-sync) formats — preferring the current session's own doc. Inclusion remains strictly session-scoped; only names are borrowed.
+  - **Auto-sync now updates names:** `$set` includes `name` when the synced entry has one (never overwrites with empty), so DB saved names keep improving over time.
+- **Verification:** stub test driving the **real** `sessionController.exportContacts` with a fake socket whose contacts are mostly `@lid` — **8/8 pass**: LID contacts resolved and included, store LID resolved with its name, unresolvable LID excluded, PN contact's saved name enriched from a full-format DB doc, old-session-only number still excluded, current-session DB contact included with date. Regression suites: session scoping **6/6**, Contacts default **8/8**. `node --check` OK on both edited files. (Service-side `getAllContacts` uses the identical resolution pattern; syntax-checked.)
+
 ## 2026-12-29 — Sessions-page "Export Contacts" button exported ALL sessions' contacts (the actual bug)
 
 - **Report:** user (Super Admin, connected session visible in screenshot) kept getting the old/mixed 654 numbers no matter how many Contacts-page fixes shipped. His CSV showed every row as Source = "Saved Contacts" with blank Date Added.
