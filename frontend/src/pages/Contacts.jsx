@@ -101,9 +101,9 @@ export default function Contacts() {
     e.target.value = '';
   };
 
-  const handleExport = async (selectedOnly = false) => {
+  const handleExport = async (selectedOnly = false, format = 'xlsx') => {
     try {
-      const params = { format: 'xlsx', _t: Date.now() };
+      const params = { format, _t: Date.now() };
       if (selectedOnly && selected.length > 0) params.ids = selected.join(',');
       if (!selectedOnly) {
         if (search) params.search = search;
@@ -131,8 +131,9 @@ export default function Contacts() {
       }
 
       const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      const filename = `WhatsApp_Contacts_${stamp}.xlsx`;
-      const url = window.URL.createObjectURL(data);
+      const filename = `WhatsApp_Contacts_${stamp}.${format}`;
+      const typedBlob = data.type ? data : new Blob([data], { type: response.headers?.['content-type'] || '' });
+      const url = window.URL.createObjectURL(typedBlob);
       const a = document.createElement('a');
       a.href = url;
       a.download = filename;
@@ -194,7 +195,8 @@ export default function Contacts() {
             <HiOutlineUpload size={14} /> <span className="hidden sm:inline">Import</span>
             <input type="file" accept=".csv,.xlsx" onChange={handleImport} className="hidden" />
           </label>
-          <button onClick={() => handleExport(false)} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><HiOutlineDownload size={14} /> <span className="hidden sm:inline">Export</span></button>
+          <button onClick={() => handleExport(false)} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><HiOutlineDownload size={14} /> <span className="hidden sm:inline">Export Excel</span><span className="sm:hidden">Excel</span></button>
+          <button onClick={() => handleExport(false, 'csv')} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><HiOutlineDownload size={14} /> <span className="hidden sm:inline">Export CSV</span><span className="sm:hidden">CSV</span></button>
           <button onClick={() => setShowGroupModal(true)} className="px-3 sm:px-4 py-2 rounded-xl border border-white/10 text-gray-300 hover:bg-white/5 text-xs sm:text-sm flex items-center gap-1 sm:gap-2"><FaTag size={14} /> <span className="hidden sm:inline">Groups</span></button>
           <button onClick={() => setShowModal(true)} className="btn-primary px-3 sm:px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2"><HiOutlinePlus size={14} /> <span className="hidden sm:inline">Add</span></button>
         </div>
