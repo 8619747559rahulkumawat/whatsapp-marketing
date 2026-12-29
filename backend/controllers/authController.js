@@ -4,6 +4,7 @@ const User = require('../models/User');
 const { generateApiKey } = require('../utils/helpers');
 const { sendEmail } = require('../services/emailService');
 const emailOtpService = require('../services/emailOtpService');
+const firebaseTokenService = require('../services/firebaseTokenService');
 
 const loginAttempts = new Map();
 
@@ -284,6 +285,85 @@ exports.register = async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
+  }
+};
+
+/**
+ * Firebase email-link registration: the client completes Firebase's
+ * passwordless email-link sign-in, then posts the resulting ID token here.
+ * We verify the token with Google (see firebaseTokenService), take the
+ * email from the verified token (never from the request body), and create
+ * the account with an auto-generated password the user must change later.
+ */
+exports.registerWithFirebase = async (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    if (!name) {
+      return res.status(400).json({ success: false, message: 'Full name is required' });
+    }
+    const { email } = await firebaseTokenService.verifyFirebaseIdToken(req.body?.idToken);
+    if (!emailOtpService.isValidEmail(email)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
+    }
+    if (emailOtpService.isDisposableEmail(email)) {
+      return res.status(400).json({ success: false, message: 'Temporary/disposable emails are not allowed. Please use a real email address.' });
+    }
+    const exists = await User.findOne({ email });
+    if (exists) {
+      return res.status(400).json({ success: false, message: 'Email already registered. Please login.' });
+    }
+    const Setting = require('../models/Setting');
+    const regSetting = await Setting.findOne({ key: 'registrationOpen' });
+    if (regSetting && regSetting.value === false) {
+      return res.status(403).json({ success: false, message: 'Registration closed' });
+    }
+    const defaultCreditsSetting = await Setting.findOne({ key: 'defaultCredits' });
+    const defaultCredits = defaultCreditsSetting ? defaultCreditsSetting.value : 100;
+    const Tenant = require('../models/Tenant');
+    const tenant = await Tenant.create({
+      name: `${name}'s Business`,
+      domain: `tenant_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      plan: 'free',
+      status: 'active',
+      settings: {
+        limits: { contacts: 100, messagesPerDay: 100, users: 1 }
+      }
+    });
+    const userPassword = generatePassword();
+    const user = await User.create({
+      name,
+      email,
+      phone: '',
+      businessName: '',
+      password: userPassword,
+      role: 'user',
+      credits: defaultCredits,
+      tenantId: tenant._id,
+      apiKey: generateApiKey()
+    });
+    const token = generateToken(user);
+    setAuthCookie(res, token);
+    return res.status(201).json({
+      success: true,
+      message: 'Registration successful',
+      token,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        businessName: user.businessName,
+        role: user.role,
+        credits: user.credits,
+        mustChangePassword: true,
+        plan: tenant.plan
+      }
+    });
+  } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ success: false, message: err.message });
+    }
+    return res.status(500).json({ success: false, message: process.env.NODE_ENV === 'production' ? 'Internal server error' : err.message });
   }
 };
 
