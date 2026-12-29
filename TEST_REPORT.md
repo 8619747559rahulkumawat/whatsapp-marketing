@@ -1,0 +1,59 @@
+# RSendix.pro — Test Report
+
+Consolidated verification evidence from the Phase 1–3 audit/fix pass
+(2026-12-29). Live WhatsApp/SMS sending cannot be executed from the sandbox
+(needs the owner's connected session + gateway credentials + consenting test
+numbers), so those paths are verified with stubbed model/service layers and
+listed under "Owner manual checks" for final confirmation.
+
+## Automated stub tests (all executed this pass)
+
+| Batch | Suite | Result |
+|---|---|---|
+| PR #22 Messages Export | CSV escaping/BOM, formula-injection guard, XLSX signature, empty-result 404, admin privacy masking, invalid-status rejection, list↔export filter parity | **17/17 pass** |
+| PR #23 Dashboard/menu/export | SMS sums from SmsCampaign, user scoping, gateway-configured flag on/off, contacts export filter construction, invalid groupId ignored, WhatsApp stats intact | **14/14 pass** |
+| PR #24 Opt-out enforcement | Single-send block before any send attempt, bulk all-opted-out rejection, SMS recipients failed-with-reason + stats counted, updateContact owner scoping (user vs admin) | **10/10 pass** |
+| PR #25 Smart filters | Every filter (group/tag/status/source/country/date/search) lands in query, active-status `$exists` fallback, injection-shaped inputs ignored, export shares builder, get/delete scoping, delete 404 | **21/21 pass** |
+| PR #26 Upload/automation | Magic-byte signatures per type, spoofed HTML-as-PNG + EXE-as-JPG rejected, middleware deletes bad files (400) / passes genuine, triggerAutomation tenant scoping + legacy payload compatibility | **16/16 pass** |
+| PR #27 Team guard + backup | requireTeamManager: super_admin/admin/owner/earliest-user/team-admin allowed; plain user, viewer, agent blocked 403; missing tenant 401. Backup script: missing-URI clean error exit 1 | **9/9 pass** |
+
+Every batch also ran: `node --check` on all touched backend files and a
+successful production frontend build (except backend-only batches #26/#27).
+
+Notable debugging: one initial bulk-send test failure was traced to
+inconsistent fake phone digits in the test data itself (last-10 mismatch),
+not the production code — corrected and re-run green. One sandbox-only
+crash (`sharp` native module absent under `--ignore-scripts` installs) was
+handled by stubbing the image compressor in tests; production install is
+unaffected.
+
+## Production verification (executed this pass)
+
+- After every merge: waited for Render deploy, confirmed
+  `GET /api/health` → `database.status = "connected"` with fresh uptime
+  (PRs #21–#26 verified live).
+- Earlier owner-confirmed live flows (pre-audit, still relied upon):
+  WhatsApp QR connect, single + bulk WhatsApp send with credit
+  charge/refund, group scrape + member export, contacts CSV/Excel export,
+  manual UPI billing flow.
+- Registration: normal form (Name+Email+Password → Go to Login) live since
+  PR #20 and health-verified; disposable-email rejection server-side.
+
+## Owner manual checks still required (need your credentials/numbers)
+
+| Check | Needs |
+|---|---|
+| Send 1 WhatsApp message + 1 small bulk (own number) | Connected QR session |
+| Confirm `message_received` automation fires on an incoming WhatsApp message | Connected session + active flow |
+| SMS campaign end-to-end (1 recipient = your number) | Twilio keys in Render |
+| Razorpay test payment | Razorpay keys in Render |
+| Email campaign / invoice mail delivery | Working Brevo (or unblocked Mailjet) key |
+| WhatsApp Cloud template batch | Meta Cloud token + phone-number ID |
+| Backup script full run | `MONGODB_URI` in a shell with repo access; store output off-server |
+| Messages Export download in UI | Login → Messages → Export CSV/Excel (any account with history) |
+
+## Rules followed during testing
+
+- No messages sent to real customers; no unsolicited sends.
+- No production data mutated by tests (stubbed layers only).
+- No destructive DB changes; no migrations performed.

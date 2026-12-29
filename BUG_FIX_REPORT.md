@@ -49,8 +49,14 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
 - **Automation triggers "message_received" and "contact_added" were never fired.** The UI offers both, flows could be created and activated, but nothing in the codebase emitted them — only `campaign_completed` was wired. Inbound WhatsApp messages now fire `message_received` (tenant/user/session/phone/contact/message context, next to the existing consent-keyword + AutoReply handling), and single contact creation fires `contact_added`. `triggerAutomation` now scopes flows by `payload.tenantId` when present — previously it matched active flows across **all tenants**, a cross-tenant execution risk.
 - **Verification:** stubbed tests **16/16 pass** — signature checks per type, spoofed HTML-as-PNG and EXE-as-JPG rejected, middleware deletes bad files with 400 while genuine files pass, trigger tenant scoping verified (legacy payloads without tenantId still work). Live `message_received` firing needs the owner's connected WhatsApp number to confirm end-to-end.
 
-## Next fixes queued (Phase 3/5/7)
+## 2026-12-29 — Team-manager authorization + DB backup script + Phase 7 docs
 
-- Template Cloud approval sync verification (needs Meta credentials).
-- Automated DB backup script + docs.
-- Team role enforcement depth check; final Phase 7 docs (API_SETUP_GUIDE, DEPLOYMENT_GUIDE, TEST_REPORT, NEW_FEATURES_REPORT).
+- **Team mutations had no permission check.** `POST/PUT/DELETE /team` (add/update/remove members, assign roles/permissions) were open to any authenticated tenant user — a viewer could grant themselves team-admin. Added `requireTeamManager` guard (super_admin, admin role, tenant owner via `createdBy`/earliest-user, or team members with `manage_team`); read/chat/inbox routes stay open for agents. Tenant owners keep access despite their base `user` role. (`PUT /roles/:id` was already super_admin-only; verified.)
+- **No backup mechanism existed.** Added `backend/scripts/backup-db.js` — exports all collections to timestamped JSON with counts/summary, `--dry-run` mode, clean exit-1 failure when `MONGODB_URI` is missing. Restore procedure documented.
+- **Phase 7 deliverables written:** `API_SETUP_GUIDE.md` (per-integration keys, free tiers, Render steps, env tables), `DEPLOYMENT_GUIDE.md` (architecture, render.yaml settings, deploy/verify/rollback, backup/restore, troubleshooting), `TEST_REPORT.md` (all stub suites + production health verifications + owner manual checks), `NEW_FEATURES_REPORT.md` (Phase 2/3 additions mapped to the master prompt).
+- **Verification:** guard stub tests **9/9 pass**; backup script error path verified (exit 1, nothing written); docs cross-checked against `render.yaml` and a full `process.env` scan of the backend.
+
+## Remaining (owner credentials / live verification only)
+
+- Template Cloud approval sync + SMS/Razorpay/email live checks once keys are added in Render (see `API_SETUP_GUIDE.md`).
+- Owner manual checks listed in `TEST_REPORT.md`.
