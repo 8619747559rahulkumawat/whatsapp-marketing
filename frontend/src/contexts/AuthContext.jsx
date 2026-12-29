@@ -60,6 +60,13 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+  // Normal signup form: creates the account but does NOT log the user in —
+  // the register page sends them to /login right after.
+  const registerOnly = async (name, email, password) => {
+    const { data } = await API.post('/auth/register', { name, email, password });
+    return data;
+  };
+
   const registerWithFirebase = async (idToken, name, password) => {
     const { data } = await API.post('/auth/firebase-register', { idToken, name, ...(password ? { password } : {}) });
     // Only the no-password call for an existing account is a login. The
@@ -97,7 +104,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, registerWithFirebase, logout, updateUser, loadUser, hasAccess }}>
+    <AuthContext.Provider value={{ user, token, loading, login, register, registerOnly, registerWithFirebase, logout, updateUser, loadUser, hasAccess }}>
       {children}
     </AuthContext.Provider>
   );
