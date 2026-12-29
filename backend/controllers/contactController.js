@@ -239,6 +239,23 @@ exports.exportContacts = async (req, res) => {
       filter._id = { $in: ids };
     }
 
+    // Filtered export: same filters as the contact list (search/group/date)
+    const searchTerm = String(req.query.search || '').trim();
+    if (searchTerm) {
+      const rx = new RegExp(searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ name: rx }, { phone: rx }];
+    }
+    if (req.query.groupId && mongoose.Types.ObjectId.isValid(String(req.query.groupId))) {
+      filter.groups = req.query.groupId;
+    }
+    const fromDate = req.query.from ? new Date(req.query.from) : null;
+    const toDate = req.query.to ? new Date(req.query.to) : null;
+    if ((fromDate && !isNaN(fromDate)) || (toDate && !isNaN(toDate))) {
+      filter.createdAt = {};
+      if (fromDate && !isNaN(fromDate)) filter.createdAt.$gte = fromDate;
+      if (toDate && !isNaN(toDate)) filter.createdAt.$lte = toDate;
+    }
+
     const contacts = await Contact.find(filter).lean();
     
     if (!contacts.length) {

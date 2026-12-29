@@ -22,7 +22,7 @@ const ALWAYS_UNLOCKED = ['/dashboard', '/billing', '/wallet', '/reports', '/supp
 const userNav = [
   { path: '/dashboard', label: 'Dashboard', icon: HiOutlineHome },
   { path: '/campaigns', label: 'Campaigns', icon: HiOutlineCollection },
-  { path: '/bulk-sms', label: 'Bulk SMS', icon: HiOutlineChatAlt2 },
+  { path: '/bulk-sms', label: 'Bulk WhatsApp', icon: HiOutlineChatAlt2 },
   { path: '/whatsapp', label: 'WhatsApp Sessions', icon: FaWhatsapp },
   { path: '/contacts', label: 'Contacts', icon: HiOutlineUsers },
   { path: '/messages', label: 'Messages', icon: HiOutlineChatAlt2 },
@@ -38,6 +38,7 @@ const userNav = [
   { path: '/ai-assist', label: 'AI Assist', icon: HiOutlineSparkles },
   { path: '/knowledge-base', label: 'Knowledge Base', icon: FaBrain },
   { path: '/group-scraper', label: 'Group Scraper', icon: HiOutlineUsers },
+  { path: '/sms-campaigns', label: 'SMS Campaigns', icon: HiOutlinePhone },
   { path: '/sms-fallback', label: 'SMS Fallback', icon: FaWhatsapp },
   { path: '/data-capture', label: 'Data Capture', icon: HiOutlineDatabase },
   { path: '/integrations', label: 'Integrations', icon: HiOutlineCube },

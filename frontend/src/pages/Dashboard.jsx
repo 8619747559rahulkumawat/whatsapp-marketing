@@ -35,7 +35,7 @@ export default function Dashboard() {
   };
 
   const statCards = [
-    { label: 'Total Messages', value: stats?.totalMessages || 0, icon: HiOutlineMail, color: 'from-blue-500 to-blue-600', bg: 'bg-blue-500/10' },
+    { label: 'WhatsApp Messages', value: stats?.totalMessages || 0, icon: HiOutlineMail, color: 'from-blue-500 to-blue-600', bg: 'bg-blue-500/10' },
     { label: 'Delivered', value: stats?.deliveredMessages || 0, icon: HiOutlineCheckCircle, color: 'from-green-500 to-green-600', bg: 'bg-green-500/10' },
     { label: 'Failed', value: stats?.failedMessages || 0, icon: HiOutlineXCircle, color: 'from-red-500 to-red-600', bg: 'bg-red-500/10' },
     { label: 'Active Sessions', value: stats?.activeSessions || 0, icon: HiOutlinePhone, color: 'from-purple-500 to-purple-600', bg: 'bg-purple-500/10' },
@@ -158,6 +158,34 @@ export default function Dashboard() {
           </motion.div>
         ))}
       </div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 1 }}
+        className="glass-card p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 className="text-white font-semibold text-sm sm:text-base">SMS Campaigns <span className="text-gray-500 text-xs font-normal">(actual gateway records)</span></h3>
+          <Link to="/sms-campaigns" className="text-sky-400 text-xs sm:text-sm hover:underline">Open SMS Campaigns</Link>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            { label: 'SMS Campaigns', value: stats?.totalSmsCampaigns || 0 },
+            { label: 'SMS Sent', value: stats?.smsSent || 0 },
+            { label: 'SMS Delivered', value: stats?.smsDelivered || 0 },
+            { label: 'SMS Failed', value: stats?.smsFailed || 0 },
+          ].map((item) => (
+            <div key={item.label} className="rounded-xl bg-white/5 p-3 sm:p-4">
+              <p className="text-gray-400 text-xs">{item.label}</p>
+              <p className="text-white font-bold text-lg">{Number(item.value).toLocaleString()}</p>
+            </div>
+          ))}
+        </div>
+        {stats && !stats.smsGatewayConfigured && (
+          <p className="text-amber-400 text-xs mt-3">SMS gateway is not configured yet — add Twilio keys in Render (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER) to start sending SMS.</p>
+        )}
+      </motion.div>
     </div>
   );
 }

@@ -16,9 +16,9 @@ const translations = {
   campaignsDesc: { en: 'Create campaigns to send bulk WhatsApp messages.', hi: 'बल्क WhatsApp संदेश भेजने के लिए अभियान बनाएं।' },
   campaignsHow: { en: '1. Go to Campaigns → Create Campaign → 2. Select Contacts → 3. Choose Template → 4. Send or Schedule.', hi: '1. अभियान में जाएं → अभियान बनाएं → 2. संपर्क चुनें → 3. टेम्पलेट चुनें → 4. भेजें या शेड्यूल करें।' },
 
-  bulkSms: { en: 'Bulk SMS', hi: 'बल्क SMS' },
-  bulkSmsDesc: { en: 'Send SMS in addition to WhatsApp messages.', hi: 'WhatsApp संदेशों के अलावा SMS भी भेजें।' },
-  bulkSmsHow: { en: 'Go to Bulk SMS → Select Contacts → Write Message → Send.', hi: 'बल्क SMS में जाएं → संपर्क चुनें → संदेश लिखें → भेजें।' },
+  bulkSms: { en: 'Bulk WhatsApp', hi: 'बल्क WhatsApp' },
+  bulkSmsDesc: { en: 'Send bulk WhatsApp messages to your selected contacts.', hi: 'अपने चुने हुए संपर्कों को बल्क WhatsApp संदेश भेजें।' },
+  bulkSmsHow: { en: 'Go to Bulk WhatsApp → Select Contacts → Write Message → Send.', hi: 'बल्क WhatsApp में जाएं → संपर्क चुनें → संदेश लिखें → भेजें।' },
 
   whatsappSessions: { en: 'WhatsApp Sessions', hi: 'WhatsApp सत्र' },
   whatsappSessionsDesc: { en: 'Connect your WhatsApp by scanning QR code.', hi: 'QR कोड स्कैन करके अपना WhatsApp कनेक्ट करें।' },

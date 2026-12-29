@@ -18,8 +18,16 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
 - **Razorpay:** keys not set; manual UPI flow works meanwhile.
 - **WhatsApp Cloud API:** Meta token/phone-number ID not set; QR (Baileys) path works without them.
 
-## Next fixes queued (Phase 2)
+## 2026-12-29 — Dashboard SMS totals + menu naming + contacts export filters (Phase 2 batch 2)
 
-- Dashboard SMS totals from real SmsCampaign records.
-- "Bulk SMS" menu naming clarification (page is Bulk WhatsApp).
-- Contacts export coverage check (selected/label/date) + consent fields.
+- **Dashboard SMS numbers were missing:** `GET /reports/dashboard` only counted WhatsApp Messages. Added real aggregates from `SmsCampaign` records (`stats.sent/delivered/failed` sums + campaign count, same user/tenant scoping) and an `smsGatewayConfigured` flag (Twilio envs or local gateway URL present). Dashboard now shows an "SMS Campaigns (actual gateway records)" card row, and — honestly — a warning when no gateway is configured instead of implying SMS is live.
+- **SMS Campaigns page unreachable:** `/sms-campaigns` route and page existed but had no sidebar entry. Added "SMS Campaigns" to the user menu.
+- **"Bulk SMS" naming confusion:** the `/bulk-sms` page is actually Bulk WhatsApp Messaging. Sidebar label changed to "Bulk WhatsApp"; help translations (`bulkSms*`) corrected to match. Old URL kept working.
+- **Contacts export ignored the page search:** Export always downloaded everything. Backend export now accepts `search`, `groupId`, `from`/`to` (regex-escaped, validated ObjectId), matching the list filters; the Contacts page passes its current search term and the success message reflects filtered counts. Selected-contacts export already worked and is unchanged.
+- **Verification:** stubbed tests **14/14 pass** (SMS sums, user scoping, gateway flag on/off with env, export filter construction, invalid groupId ignored, existing WhatsApp stats intact). Frontend build passes.
+
+## Next fixes queued (Phase 2/3)
+
+- Consent/opt-out enforcement in bulk send paths + per-contact source/consent fields.
+- Template Cloud approval sync verification (needs Meta credentials).
+- Smart contact manager depth (tags/custom-field filters) in Phase 3.
