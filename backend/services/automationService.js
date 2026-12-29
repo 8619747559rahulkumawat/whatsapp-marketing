@@ -210,10 +210,13 @@ const executeFlow = async (flowId, context, io) => {
 
 const triggerAutomation = async (event, payload, io) => {
   try {
-    const flows = await AutomationFlow.find({
+    const filter = {
       'trigger.type': event,
       status: 'active'
-    });
+    };
+    // Tenant scoping: an event must never fire another tenant's flows.
+    if (payload?.tenantId) filter.tenantId = payload.tenantId;
+    const flows = await AutomationFlow.find(filter);
 
     for (const flow of flows) {
       executeFlow(flow._id, payload, io).catch(err => {

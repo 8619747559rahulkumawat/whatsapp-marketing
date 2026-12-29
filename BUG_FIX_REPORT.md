@@ -43,8 +43,14 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
 - **Scoping fixes:** `getContact` and `deleteContact` fetched/deleted by raw id with no ownership check. Both are now owner-scoped for non-admins (admins keep full access), and deleting a missing contact correctly returns 404.
 - **Verification:** stubbed tests **21/21 pass** — every filter lands in the query, active-status uses an `$exists` fallback for legacy docs, injection-shaped inputs ignored, export shares the builder, get/delete scoping verified for user vs admin. Frontend build passes.
 
-## Next fixes queued (Phase 3/5)
+## 2026-12-29 — Upload content verification + dead automation triggers wired (Phase 3/5)
+
+- **Uploads trusted the declared MIME type.** The multer layer already had a MIME allowlist, extension-from-MIME, random UUID filenames, size limits, `nosniff` + sandboxed CSP on `/uploads`, and clean MulterError JSON — but a client could declare `image/png` for arbitrary bytes. Added magic-byte verification (JPEG/PNG/GIF/WebP/MP4/MOV/MPEG/PDF/DOCX/DOC/MP3/WAV/OGG signatures; text types must be NUL-free) in `uploadWithCompression`, a reusable `verifyMagicBytes` middleware now wired into the AI knowledge-base upload and bulk-with-image routes, and a buffer content check (ZIP/OLE/text) on the contacts CSV/XLSX import. Mismatches are deleted and rejected with 400.
+- **Automation triggers "message_received" and "contact_added" were never fired.** The UI offers both, flows could be created and activated, but nothing in the codebase emitted them — only `campaign_completed` was wired. Inbound WhatsApp messages now fire `message_received` (tenant/user/session/phone/contact/message context, next to the existing consent-keyword + AutoReply handling), and single contact creation fires `contact_added`. `triggerAutomation` now scopes flows by `payload.tenantId` when present — previously it matched active flows across **all tenants**, a cross-tenant execution risk.
+- **Verification:** stubbed tests **16/16 pass** — signature checks per type, spoofed HTML-as-PNG and EXE-as-JPG rejected, middleware deletes bad files with 400 while genuine files pass, trigger tenant scoping verified (legacy payloads without tenantId still work). Live `message_received` firing needs the owner's connected WhatsApp number to confirm end-to-end.
+
+## Next fixes queued (Phase 3/5/7)
 
 - Template Cloud approval sync verification (needs Meta credentials).
-- Upload hardening review + automated backup reminder/job.
-- Remaining Phase 3 modules verification (automation triggers, team role enforcement depth).
+- Automated DB backup script + docs.
+- Team role enforcement depth check; final Phase 7 docs (API_SETUP_GUIDE, DEPLOYMENT_GUIDE, TEST_REPORT, NEW_FEATURES_REPORT).
