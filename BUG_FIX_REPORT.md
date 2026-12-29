@@ -26,8 +26,19 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
 - **Contacts export ignored the page search:** Export always downloaded everything. Backend export now accepts `search`, `groupId`, `from`/`to` (regex-escaped, validated ObjectId), matching the list filters; the Contacts page passes its current search term and the success message reflects filtered counts. Selected-contacts export already worked and is unchanged.
 - **Verification:** stubbed tests **14/14 pass** (SMS sums, user scoping, gateway flag on/off with env, export filter construction, invalid groupId ignored, existing WhatsApp stats intact). Frontend build passes.
 
+## 2026-12-29 — Consent / opt-out enforcement gap closed (Phase 2 batch 3)
+
+- **Audit finding:** opt-out storage and STOP-keyword handling already existed (Contact `isBlacklisted`, compliance logs, inbound STOP/START processing in `whatsappService`, campaign + Cloud API send paths already skipped blacklisted contacts). But three send paths never checked: single WhatsApp send, Bulk WhatsApp (text + with-image), and SMS campaigns.
+- **Fix:**
+  - Single send: opted-out check runs **before** credit deduction; returns `400 OPTED_OUT` with a clear message.
+  - Bulk WhatsApp / bulk-with-image: opted-out contacts are filtered out **before** upfront credit charge (no charge, no send), reported per-result as `opted_out`, with an `optedOut` count in the response; if all are opted out → `400 ALL_OPTED_OUT`, no credits touched.
+  - SMS campaigns: processing loop checks the tenant blacklist set before each Twilio call; opted-out recipients are recorded as failed with reason "Opted out / blacklisted — message not sent" and counted in campaign stats (no fake sends).
+  - Contacts page: red **Opted Out** badge (reason on hover) and an Opt-out/Opt-in toggle button per row.
+  - `updateContact`: `blacklistReason`/`source` now writable; added owner scoping (non-admins can only update their own contacts — previously any logged-in user could update any contact by id).
+- **Verification:** stubbed tests **10/10 pass** — single-send block before any send attempt, bulk all-opted-out rejection with skipped results, SMS recipients marked failed with opt-out reason and stats counted, update scoping for user vs admin. (One initial test failure was traced to inconsistent fake phone digits in the test itself, not the code; corrected and re-run green.) Frontend build passes.
+
 ## Next fixes queued (Phase 2/3)
 
-- Consent/opt-out enforcement in bulk send paths + per-contact source/consent fields.
 - Template Cloud approval sync verification (needs Meta credentials).
-- Smart contact manager depth (tags/custom-field filters) in Phase 3.
+- Smart contact manager depth (tags/custom-field filters, country filter) in Phase 3.
+- Security pass: remaining unscoped queries (e.g. getContact by id), upload hardening, backup job.

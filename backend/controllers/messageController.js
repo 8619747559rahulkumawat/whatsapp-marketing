@@ -8,6 +8,29 @@ const whatsappCloudService = require('../services/whatsappCloudService');
 const { formatPhoneNumber, calculateCreditsNeeded } = require('../utils/helpers');
 const { deductCredits, refundCredits } = require('../utils/credits');
 
+// --- Consent enforcement helpers (opted-out = isBlacklisted on Contact) ---
+const last10Digits = (p) => String(p || '').replace(/[^0-9]/g, '').slice(-10);
+
+const getOptedOutPhoneSet = async (userId) => {
+  try {
+    const blocked = await Contact.find({ userId, isBlacklisted: true }).select('phone').lean();
+    return new Set(blocked.map((c) => last10Digits(c.phone)).filter((s) => s.length >= 10));
+  } catch {
+    return new Set();
+  }
+};
+
+const isPhoneOptedOut = async (userId, phone) => {
+  const last10 = last10Digits(phone);
+  if (last10.length < 10) return false;
+  try {
+    const found = await Contact.findOne({ userId, phone: { $regex: `${last10}$` } }).select('isBlacklisted').lean();
+    return Boolean(found?.isBlacklisted);
+  } catch {
+    return false;
+  }
+};
+
 exports.sendMessage = async (req, res) => {
   try {
     const { sessionId, to, messageType, message, mediaUrl, buttons } = req.body;
@@ -16,6 +39,15 @@ exports.sendMessage = async (req, res) => {
     }
     const phone = formatPhoneNumber(to);
     console.log(`[MessageController] sendMessage: sessionId=${sessionId}, to=${phone}, type=${messageType || 'text'}`);
+
+    // Consent enforcement: never message a contact who has opted out (checked BEFORE any credit charge).
+    if (await isPhoneOptedOut(req.user._id, phone)) {
+      return res.status(400).json({
+        success: false,
+        code: 'OPTED_OUT',
+        message: 'This contact has opted out of messages. Remove the opt-out from Contacts if they consented again.'
+      });
+    }
 
     // Charge credits atomically before sending; refund if the send fails.
     const cost = calculateCreditsNeeded(1, buttons && buttons.length > 0 ? 'button' : (messageType || 'text'));
@@ -131,7 +163,8 @@ exports._personalizeBulkMessage = personalizeBulkMessage;
 
 exports.sendBulk = async (req, res) => {
   try {
-    const { sessionId, contacts, messageType, message, mediaUrl, delay, buttons } = req.body;
+    const { sessionId, messageType, message, mediaUrl, delay, buttons } = req.body;
+    let contacts = req.body.contacts;
     if (!sessionId || !Array.isArray(contacts) || contacts.length === 0 || !message) {
       return res.status(400).json({ success: false, message: 'sessionId, contacts array, and message are required' });
     }
@@ -152,6 +185,29 @@ exports.sendBulk = async (req, res) => {
       const ready = whatsappService.isSessionConnected(sessionId);
       if (!ready) {
         return res.status(400).json({ success: false, message: 'WhatsApp session is not connected. Please scan QR code first.' });
+      }
+
+      // Consent enforcement: opted-out (blacklisted) contacts are never charged or sent to.
+      const optedOutPhones = await getOptedOutPhoneSet(req.user._id);
+      const optedOutResults = [];
+      if (optedOutPhones.size) {
+        const eligible = [];
+        for (const c of contacts) {
+          if (optedOutPhones.has(last10Digits(c.phone))) {
+            optedOutResults.push({ phone: c.phone || 'unknown', status: 'opted_out', error: 'Opted out — message not sent' });
+          } else {
+            eligible.push(c);
+          }
+        }
+        contacts = eligible;
+        if (!contacts.length) {
+          return res.status(400).json({
+            success: false,
+            code: 'ALL_OPTED_OUT',
+            message: 'All selected contacts have opted out. No messages were sent and no credits were charged.',
+            results: optedOutResults
+          });
+        }
       }
 
       // Charge upfront for the whole batch; refund failed/skipped at the end.
@@ -255,12 +311,13 @@ exports.sendBulk = async (req, res) => {
       await refundCredits(req.user._id, (failed + skipped) * perMsgCost, `Refund: ${failed + skipped} failed/skipped bulk message(s)`);
       if (req.user.role !== 'admin') {
         results.forEach(r => { r.phone = '[Private]'; });
+        optedOutResults.forEach(r => { r.phone = '[Private]'; });
       }
-      console.log(`[MessageController] sendBulk DONE: sent=${sent}, failed=${failed}, total=${contacts.length}`);
+      console.log(`[MessageController] sendBulk DONE: sent=${sent}, failed=${failed}, optedOut=${optedOutResults.length}, total=${contacts.length}`);
       if (io) {
         io.to('admin_room').emit('bulk:completed', { sent, failed, total: contacts.length });
       }
-      res.json({ success: true, results, sent, failed });
+      res.json({ success: true, results: [...results, ...optedOutResults], sent, failed, optedOut: optedOutResults.length });
     } finally {
       sessionLocks.delete(lockKey);
     }
@@ -313,6 +370,29 @@ exports.sendBulkWithImage = async (req, res) => {
       const ready = whatsappService.isSessionConnected(sessionId);
       if (!ready) {
         return res.status(400).json({ success: false, message: 'WhatsApp session is not connected. Please scan QR code first.' });
+      }
+
+      // Consent enforcement: opted-out (blacklisted) contacts are never charged or sent to.
+      const optedOutPhones = await getOptedOutPhoneSet(req.user._id);
+      const optedOutResults = [];
+      if (optedOutPhones.size) {
+        const eligible = [];
+        for (const c of contacts) {
+          if (optedOutPhones.has(last10Digits(c.phone))) {
+            optedOutResults.push({ phone: c.phone || 'unknown', status: 'opted_out', error: 'Opted out — message not sent' });
+          } else {
+            eligible.push(c);
+          }
+        }
+        contacts = eligible;
+        if (!contacts.length) {
+          return res.status(400).json({
+            success: false,
+            code: 'ALL_OPTED_OUT',
+            message: 'All selected contacts have opted out. No messages were sent and no credits were charged.',
+            results: optedOutResults
+          });
+        }
       }
 
       const perMsgCost = mediaUrl ? 2 : 1;
@@ -395,13 +475,14 @@ exports.sendBulkWithImage = async (req, res) => {
 
       if (req.user.role !== 'admin') {
         results.forEach(r => { r.phone = '[Private]'; });
+        optedOutResults.forEach(r => { r.phone = '[Private]'; });
       }
       const sent = results.filter(r => r.status === 'sent').length;
       const failed = results.filter(r => r.status === 'failed').length;
       if (io) {
         io.to('admin_room').emit('bulk:completed', { sent, failed, total: contacts.length });
       }
-      res.json({ success: true, results, sent, failed });
+      res.json({ success: true, results: [...results, ...optedOutResults], sent, failed, optedOut: optedOutResults.length });
     } finally {
       sessionLocks.delete(lockKey);
     }
