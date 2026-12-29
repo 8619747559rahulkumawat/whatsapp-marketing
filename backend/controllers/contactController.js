@@ -9,19 +9,48 @@ const csv = require('csv-parser');
 const mongoose = require('mongoose');
 const { Readable } = require('stream');
 
+// Shared smart-filter builder for contact list + export.
+// Supports: search, groupId, tag, status (active|opted_out), source, country (phone prefix digits), from/to dates.
+const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const buildContactListFilter = (req, baseFilter = {}) => {
+  const q = req.query || {};
+  const filter = { ...baseFilter };
+  if (typeof q.groupId === 'string' && q.groupId && mongoose.Types.ObjectId.isValid(q.groupId)) {
+    filter.groups = q.groupId;
+  }
+  if (typeof q.search === 'string' && q.search.trim()) {
+    const rx = new RegExp(escapeRegex(q.search.trim()), 'i');
+    filter.$or = [{ name: rx }, { phone: rx }];
+  }
+  if (typeof q.tag === 'string' && q.tag.trim()) {
+    filter.tags = q.tag.trim();
+  }
+  if (q.status === 'opted_out') {
+    filter.isBlacklisted = true;
+  } else if (q.status === 'active') {
+    filter.$and = [...(filter.$and || []), { $or: [{ isBlacklisted: false }, { isBlacklisted: { $exists: false } }] }];
+  }
+  if (typeof q.source === 'string' && q.source.trim()) {
+    filter.source = q.source.trim();
+  }
+  if (typeof q.country === 'string' && /^\d{1,3}$/.test(q.country.trim())) {
+    filter.phone = new RegExp(`^\\+?${q.country.trim()}\\d`);
+  }
+  const fromDate = q.from ? new Date(q.from) : null;
+  const toDate = q.to ? new Date(q.to) : null;
+  if ((fromDate && !isNaN(fromDate)) || (toDate && !isNaN(toDate))) {
+    filter.createdAt = {};
+    if (fromDate && !isNaN(fromDate)) filter.createdAt.$gte = fromDate;
+    if (toDate && !isNaN(toDate)) filter.createdAt.$lte = toDate;
+  }
+  return filter;
+};
+
 exports.getContacts = async (req, res) => {
   try {
     const isAdmin = ['admin', 'super_admin'].includes(req.user.role);
-    const filter = isAdmin ? {} : { userId: req.user._id };
-    if (req.query.groupId) {
-      filter.groups = req.query.groupId;
-    }
-    if (req.query.search) {
-      filter.$or = [
-        { name: { $regex: req.query.search, $options: 'i' } },
-        { phone: { $regex: req.query.search, $options: 'i' } }
-      ];
-    }
+    const filter = buildContactListFilter(req, isAdmin ? {} : { userId: req.user._id });
     const { skip, limit, page } = calculatePagination(req.query.page, req.query.limit);
     const contacts = await Contact.find(filter)
       .populate('groups', 'name')
@@ -71,7 +100,9 @@ exports.getContacts = async (req, res) => {
 
 exports.getContact = async (req, res) => {
   try {
-    const contact = await Contact.findById(req.params.id).populate('groups', 'name');
+    const isAdmin = ['admin', 'super_admin'].includes(req.user.role);
+    const filter = isAdmin ? { _id: req.params.id } : { _id: req.params.id, userId: req.user._id };
+    const contact = await Contact.findOne(filter).populate('groups', 'name');
     if (!contact) {
       return res.status(404).json({ success: false, message: 'Contact not found' });
     }
@@ -132,8 +163,13 @@ exports.updateContact = async (req, res) => {
 
 exports.deleteContact = async (req, res) => {
   try {
-    const contact = await Contact.findByIdAndDelete(req.params.id);
-    if (contact && contact.groups.length > 0) {
+    const isAdmin = ['admin', 'super_admin'].includes(req.user.role);
+    const filter = isAdmin ? { _id: req.params.id } : { _id: req.params.id, userId: req.user._id };
+    const contact = await Contact.findOneAndDelete(filter);
+    if (!contact) {
+      return res.status(404).json({ success: false, message: 'Contact not found' });
+    }
+    if (contact.groups && contact.groups.length > 0) {
       for (const gId of contact.groups) {
         await ContactGroup.findByIdAndUpdate(gId, { $inc: { contactCount: -1 } });
       }
@@ -229,7 +265,7 @@ exports.exportContacts = async (req, res) => {
   try {
     const format = normalizeExportFormat(req.query.format || req.params.format);
     const isAdminUser = ['admin', 'super_admin'].includes(req.user.role);
-    const filter = isAdminUser ? {} : { userId: req.user._id };
+    const filter = buildContactListFilter(req, isAdminUser ? {} : { userId: req.user._id });
 
     // Optional selected-contacts export: ?ids=<mongoId,mongoId,...>
     const rawIds = String(req.query.ids || '').trim();
@@ -239,23 +275,6 @@ exports.exportContacts = async (req, res) => {
         return res.status(400).json({ success: false, message: 'No valid contact ids provided for selected export' });
       }
       filter._id = { $in: ids };
-    }
-
-    // Filtered export: same filters as the contact list (search/group/date)
-    const searchTerm = String(req.query.search || '').trim();
-    if (searchTerm) {
-      const rx = new RegExp(searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      filter.$or = [{ name: rx }, { phone: rx }];
-    }
-    if (req.query.groupId && mongoose.Types.ObjectId.isValid(String(req.query.groupId))) {
-      filter.groups = req.query.groupId;
-    }
-    const fromDate = req.query.from ? new Date(req.query.from) : null;
-    const toDate = req.query.to ? new Date(req.query.to) : null;
-    if ((fromDate && !isNaN(fromDate)) || (toDate && !isNaN(toDate))) {
-      filter.createdAt = {};
-      if (fromDate && !isNaN(fromDate)) filter.createdAt.$gte = fromDate;
-      if (toDate && !isNaN(toDate)) filter.createdAt.$lte = toDate;
     }
 
     const contacts = await Contact.find(filter).lean();
