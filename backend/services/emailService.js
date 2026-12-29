@@ -66,7 +66,52 @@ const initTransporter = () => {
 // Initialize immediately but don't block
 initTransporter();
 
+// Preferred transport when BREVO_API_KEY is set: Brevo's HTTPS API.
+// Some hosts (e.g. Render) block outbound SMTP ports, so SMTP connections
+// time out there even with correct credentials; HTTPS (443) works fine.
+const sendViaBrevo = async ({ to, subject, html, text }) => {
+  const senderEmail = process.env.BREVO_FROM || process.env.SMTP_FROM || process.env.SMTP_USER;
+  if (!senderEmail) {
+    console.error('Email send error: no sender configured (BREVO_FROM / SMTP_FROM / SMTP_USER)');
+    return { success: false, error: 'No sender configured' };
+  }
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': process.env.BREVO_API_KEY,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({
+        sender: {
+          name: process.env.SMTP_FROM_NAME || 'RSendix.pro',
+          email: senderEmail
+        },
+        to: [{ email: to }],
+        subject,
+        htmlContent: html,
+        textContent: text
+      })
+    });
+    if (!res.ok) {
+      const bodyText = await res.text().catch(() => '');
+      console.error('Email send error (Brevo):', res.status, bodyText.slice(0, 300));
+      return { success: false, error: `Brevo API ${res.status}` };
+    }
+    const data = await res.json().catch(() => ({}));
+    console.log('Email sent:', data.messageId || 'brevo');
+    return { success: true, info: data };
+  } catch (err) {
+    console.error('Email send error:', err.message);
+    return { success: false, error: err.message };
+  }
+};
+
 exports.sendEmail = async ({ to, subject, html, text }) => {
+  if (process.env.BREVO_API_KEY) {
+    return sendViaBrevo({ to, subject, html, text });
+  }
   const transport = await initTransporter();
   if (!transport) {
     console.log('Email not sent - SMTP not configured');

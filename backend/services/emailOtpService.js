@@ -35,7 +35,10 @@ const isDisposableEmail = (email) => {
 };
 
 // Same condition emailService uses before it can actually send mail.
-const isSmtpConfigured = () => !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+const isSmtpConfigured = () => !!(
+  process.env.BREVO_API_KEY ||
+  (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+);
 
 const generateOtpCode = () => String(crypto.randomInt(100000, 1000000));
 
