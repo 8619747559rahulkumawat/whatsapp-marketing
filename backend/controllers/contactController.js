@@ -136,6 +136,16 @@ exports.createContact = async (req, res) => {
         await ContactGroup.findByIdAndUpdate(gId, { $inc: { contactCount: 1 } });
       }
     }
+    // Automation flows with trigger "contact_added" (single adds only; bulk imports intentionally excluded).
+    try {
+      const automationService = require('../services/automationService');
+      automationService.triggerAutomation('contact_added', {
+        tenantId: contact.tenantId,
+        userId: contact.userId,
+        contact,
+        phone: contact.phone
+      }).catch(() => {});
+    } catch { /* automation is best-effort */ }
     res.status(201).json({ success: true, contact });
   } catch (err) {
     res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });

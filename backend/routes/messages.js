@@ -4,7 +4,7 @@ const messageController = require('../controllers/messageController');
 const { auth } = require('../middleware/auth');
 const { tenantMiddleware } = require('../middleware/tenant');
 const { checkCredits } = require('../middleware/rbac');
-const { upload } = require('../middleware/upload');
+const { upload, verifyMagicBytes } = require('../middleware/upload');
 
 // Apply auth and tenant middleware to all routes
 router.use(auth);
@@ -17,7 +17,7 @@ router.get('/stats/user/:userId', messageController.getUserStats);
 router.post('/send', messageController.sendMessage);
 router.post('/', messageController.sendMessage);
 router.post('/bulk', messageController.sendBulk);
-router.post('/bulk-with-image', upload.single('file'), messageController.sendBulkWithImage);
+router.post('/bulk-with-image', upload.single('file'), verifyMagicBytes, messageController.sendBulkWithImage);
 router.post('/bulk/pause', messageController.pauseBulk);
 router.post('/bulk/resume', messageController.resumeBulk);
 router.post('/cloud-template-batch', messageController.sendCloudTemplateBatch);

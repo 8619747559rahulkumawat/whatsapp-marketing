@@ -3,7 +3,7 @@ const router = express.Router();
 const aiController = require('../controllers/aiController');
 const { auth } = require('../middleware/auth');
 const { tenantMiddleware } = require('../middleware/tenant');
-const { upload } = require('../middleware/upload');
+const { upload, verifyMagicBytes } = require('../middleware/upload');
 
 router.use(auth);
 router.use(tenantMiddleware);
@@ -31,7 +31,7 @@ router.get('/gemini-key', aiController.getGeminiKey);
 router.get('/knowledge-base', aiController.getKnowledgeBases);
 router.post('/knowledge-base', aiController.createKnowledgeBase);
 router.get('/knowledge-base/:id/chunks', aiController.getKnowledgeBaseChunks);
-router.post('/knowledge-base/upload', upload.single('file'), aiController.uploadKnowledgeBase);
+router.post('/knowledge-base/upload', upload.single('file'), verifyMagicBytes, aiController.uploadKnowledgeBase);
 router.post('/knowledge-base/train-website', aiController.trainFromWebsite);
 router.post('/knowledge-base/search', aiController.searchKnowledgeBase);
 router.delete('/knowledge-base/:id', aiController.deleteKnowledgeBase);

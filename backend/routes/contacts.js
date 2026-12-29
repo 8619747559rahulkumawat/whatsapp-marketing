@@ -24,6 +24,17 @@ const uploadImport = multer({
 const handleImportUpload = (req, res, next) => {
   uploadImport.single('file')(req, res, (err) => {
     if (err) return res.status(400).json({ success: false, message: err.message });
+    // Content check: real XLSX is a ZIP, real XLS is OLE, CSV is text (no NUL bytes).
+    // Declared MIME/extension alone can be spoofed.
+    if (req.file && req.file.buffer) {
+      const buf = req.file.buffer;
+      const isZip = buf.length >= 2 && buf[0] === 0x50 && buf[1] === 0x4B;
+      const isOle = buf.length >= 4 && buf[0] === 0xD0 && buf[1] === 0xCF && buf[2] === 0x11 && buf[3] === 0xE0;
+      const isText = !buf.subarray(0, 8192).includes(0);
+      if (!isZip && !isOle && !isText) {
+        return res.status(400).json({ success: false, message: 'File content is not a valid CSV or Excel file' });
+      }
+    }
     next();
   });
 };

@@ -905,6 +905,27 @@ const connectSession = async (sessionId, io) => {
                 message: body
               });
             }
+            if (body?.trim()) {
+              // Automation flows with trigger "message_received" (lazy require: automationService already depends on this module).
+              try {
+                const automationService = require('./automationService');
+                let inboundContact = null;
+                try {
+                  const ContactModel = require('../models/Contact');
+                  inboundContact = await ContactModel.findOne({ tenantId: sess.tenantId, phone: formatPhoneNumber(phone) }).lean();
+                } catch { /* contact is optional context */ }
+                await automationService.triggerAutomation('message_received', {
+                  tenantId: sess.tenantId,
+                  userId: sess.userId,
+                  sessionId: sess.sessionId,
+                  phone,
+                  contact: inboundContact || undefined,
+                  message: body
+                }, globalIo);
+              } catch (autoErr) {
+                console.error('[Automation] message_received trigger error:', autoErr.message);
+              }
+            }
             if (body) {
               const Chat = require('../models/Chat');
               const cleanPhone = phone.replace('91', '');
