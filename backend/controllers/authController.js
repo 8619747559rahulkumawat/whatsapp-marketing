@@ -182,20 +182,9 @@ exports.register = async (req, res) => {
     if (emailOtpService.isDisposableEmail(email)) {
       return res.status(400).json({ success: false, message: 'Temporary/disposable emails are not allowed. Please use a real email address.' });
     }
-    // Real-email enforcement: when SMTP is configured, a verified code is
-    // mandatory (fake addresses never receive it). Without SMTP the signup
-    // still works (format + disposable checks above) so registrations are
-    // never blocked by a missing mail setup.
-    if (emailOtpService.isSmtpConfigured()) {
-      const otpCode = String(otp || verificationCode || '').trim();
-      if (!otpCode) {
-        return res.status(400).json({ success: false, message: 'Email verification code is required. Please enter the code sent to your email.' });
-      }
-      const otpResult = await emailOtpService.verifyOtp(email, otpCode, 'register', { consume: true });
-      if (!otpResult.ok) {
-        return res.status(400).json({ success: false, message: otpResult.error });
-      }
-    }
+    // Normal registration: format + disposable-email checks above are the
+    // only email rules now. The OTP/Firebase-link endpoints remain in the
+    // codebase but are no longer required to create an account.
     if (password) {
       const strengthError = validatePasswordStrength(password);
       if (strengthError) {
