@@ -1,4 +1,5 @@
 const SmsCampaign = require('../models/SmsCampaign');
+const Contact = require('../models/Contact');
 const { getIoInstance } = require('../socket');
 
 const runningCampaigns = new Set();
@@ -82,6 +83,15 @@ const sendTwilioCampaign = async (campaignId) => {
     const total = (campaign.recipients || []).length;
     const startIndex = sent + failed;
 
+    // Consent enforcement: opted-out (blacklisted) recipients are skipped, never sent to.
+    let optedOutPhones = new Set();
+    try {
+      const blocked = await Contact.find({ tenantId: campaign.tenantId, isBlacklisted: true }).select('phone').lean();
+      optedOutPhones = new Set(
+        blocked.map((c) => String(c.phone || '').replace(/[^0-9]/g, '').slice(-10)).filter((s) => s.length >= 10)
+      );
+    } catch { optedOutPhones = new Set(); }
+
     campaign.status = 'sending';
     campaign.startedAt = campaign.startedAt || new Date();
     campaign.error = '';
@@ -96,6 +106,10 @@ const sendTwilioCampaign = async (campaignId) => {
       const batch = (campaign.recipients || []).slice(i, i + BATCH_SIZE);
       const results = await Promise.allSettled(
         batch.map((recipient, idx) => {
+          const last10 = String(recipient.phone || '').replace(/[^0-9]/g, '').slice(-10);
+          if (optedOutPhones.has(last10)) {
+            return Promise.resolve({ phone: recipient.phone, idx: i + idx, ok: false, error: 'Opted out / blacklisted — message not sent' });
+          }
           const toPhone = recipient.phone.startsWith('+') ? recipient.phone : `+${recipient.phone}`;
           return client.messages.create({ body: campaign.message, from, to: toPhone })
             .then(() => ({ phone: recipient.phone, idx: i + idx, ok: true }))

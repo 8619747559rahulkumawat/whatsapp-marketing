@@ -113,12 +113,14 @@ exports.createContact = async (req, res) => {
 
 exports.updateContact = async (req, res) => {
   try {
-    const allowed = ['name', 'phone', 'email', 'countryCode', 'tags', 'groups', 'customFields', 'notes', 'isBlacklisted'];
+    const allowed = ['name', 'phone', 'email', 'countryCode', 'tags', 'groups', 'customFields', 'notes', 'isBlacklisted', 'blacklistReason', 'source'];
     const updates = {};
     for (const key of allowed) {
       if (req.body[key] !== undefined) updates[key] = req.body[key];
     }
-    const contact = await Contact.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
+    const isAdminUser = ['admin', 'super_admin'].includes(req.user.role);
+    const scopedFilter = isAdminUser ? { _id: req.params.id } : { _id: req.params.id, userId: req.user._id };
+    const contact = await Contact.findOneAndUpdate(scopedFilter, updates, { new: true, runValidators: true });
     if (!contact) {
       return res.status(404).json({ success: false, message: 'Contact not found' });
     }

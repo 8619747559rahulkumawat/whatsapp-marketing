@@ -55,6 +55,20 @@ export default function Contacts() {
     try { await API.delete(`/contacts/${id}`); fetchData(); } catch (err) { console.error(err); }
   };
 
+  const handleToggleOptOut = async (c) => {
+    const optingOut = !c.isBlacklisted;
+    if (!confirm(optingOut
+      ? `Mark ${c.name || c.phone} as opted-out? Bulk messages will no longer be sent to them.`
+      : `Allow messages to ${c.name || c.phone} again?`)) return;
+    try {
+      await API.put(`/contacts/${c._id}`, {
+        isBlacklisted: optingOut,
+        blacklistReason: optingOut ? 'Opted out manually from Contacts' : ''
+      });
+      fetchData();
+    } catch (err) { console.error(err); alert('Failed to update opt-out status'); }
+  };
+
   const handleImport = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -179,7 +193,7 @@ export default function Contacts() {
                   <td className="p-4">
                     <input type="checkbox" checked={selected.includes(c._id)} onChange={() => toggleSelect(c._id)} className="accent-purple-600" />
                   </td>
-                  <td className="p-4"><div className="flex items-center gap-3"><div className="w-8 h-8 rounded-full bg-purple-500/20 flex items-center justify-center text-purple-300 text-sm font-bold">{c.name?.charAt(0) || '?'}</div><span className="text-white">{c.name || 'Unknown'}</span></div></td>
+                  <td className="p-4"><div className="flex items-center gap-3"><div className="w-8 h-8 rounded-full bg-purple-500/20 flex items-center justify-center text-purple-300 text-sm font-bold">{c.name?.charAt(0) || '?'}</div><span className="text-white">{c.name || 'Unknown'}</span>{c.isBlacklisted && <span className="badge badge-danger text-xs" title={c.blacklistReason || 'Opted out'}>Opted Out</span>}</div></td>
                   <td className="p-4 text-gray-300">{c.phone}</td>
                   <td className="p-4 text-gray-400 text-sm">{c.email || '-'}</td>
                   <td className="p-4"><div className="flex gap-1 flex-wrap">
@@ -187,7 +201,10 @@ export default function Contacts() {
                     {(!c.groups || c.groups.length === 0) && <span className="text-gray-500 text-xs">No groups</span>}
                   </div></td>
                   <td className="p-4 text-gray-400 text-sm">{new Date(c.createdAt).toLocaleDateString()}</td>
-                  <td className="p-4"><button onClick={() => handleDelete(c._id)} className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20"><HiOutlineTrash size={16} /></button></td>
+                  <td className="p-4"><div className="flex items-center gap-2">
+                    <button onClick={() => handleToggleOptOut(c)} title={c.isBlacklisted ? 'This contact opted out. Click to allow messages again.' : 'Mark as opted-out (stop bulk messages to them)'} className={`px-2 py-1.5 rounded-lg text-xs font-medium ${c.isBlacklisted ? 'bg-green-500/10 text-green-400 hover:bg-green-500/20' : 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'}`}>{c.isBlacklisted ? 'Opt-in' : 'Opt-out'}</button>
+                    <button onClick={() => handleDelete(c._id)} className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20"><HiOutlineTrash size={16} /></button>
+                  </div></td>
                 </motion.tr>
               ))}
               {contacts.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-gray-500">No contacts found</td></tr>}
