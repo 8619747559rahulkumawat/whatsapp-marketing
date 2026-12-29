@@ -527,31 +527,37 @@ const collectSessionContacts = async (sessionId, userId) => {
     }
   } catch (e) { results.sources.storeContactsError = e.message; }
 
-  // Source 5: Saved MongoDB contacts (userId match)
+  // Source 5: Saved MongoDB contacts for THIS session only (userId + sessionId).
+  // Previously this matched by userId alone, so contacts synced by PREVIOUS
+  // sessions were exported again under every session — the "old numbers keep
+  // coming" bug. The live sources above already cover the connected session's
+  // real contacts, so DB rows here must be strictly session-tagged.
   try {
-    const savedContacts = await Contact.find({ userId }).lean();
+    const savedContacts = await Contact.find({ userId, sessionId }).lean();
     results.sources.savedContacts = savedContacts.length;
     for (const c of savedContacts) {
       const p = c.phone;
       if (!p || !isRealPhone(p + '@s.whatsapp.net')) continue;
+      const cDate = c.createdAt || c.updatedAt || '';
       if (results.all.has(p)) {
         const ex = results.all.get(p);
         if (c.name && !ex.name) ex.name = c.name;
         if (c.address) ex.address = c.address;
+        if (cDate && !ex.dateAdded) ex.dateAdded = cDate;
       } else {
-        results.all.set(p, { name: c.name || '', group: 'Saved Contacts', phone: p, address: c.address || c.city || '' });
+        results.all.set(p, { name: c.name || '', group: 'Saved Contacts', phone: p, address: c.address || c.city || '', dateAdded: cDate });
       }
     }
   } catch (e) { results.sources.savedContactsError = e.message; }
 
   // Source 6: Imported contacts (source=scrape)
   try {
-    const importedContacts = await Contact.find({ userId, source: 'scrape' }).lean();
+    const importedContacts = await Contact.find({ userId, sessionId, source: 'scrape' }).lean();
     results.sources.importedContacts = importedContacts.length;
     for (const c of importedContacts) {
       const p = c.phone;
       if (!p || results.all.has(p)) continue;
-      results.all.set(p, { name: c.name || '', group: 'Imported Contacts', phone: p, address: c.address || c.city || '' });
+      results.all.set(p, { name: c.name || '', group: 'Imported Contacts', phone: p, address: c.address || c.city || '', dateAdded: c.createdAt || c.updatedAt || '' });
     }
   } catch (e) { /* skip */ }
 
