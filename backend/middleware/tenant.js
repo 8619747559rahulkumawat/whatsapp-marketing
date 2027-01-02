@@ -43,8 +43,11 @@ const tenantMiddleware = async (req, res, next) => {
       return;
     }
 
-    // For regular users, use their associated tenant
-    const user = await User.findById(req.user._id).populate('tenantId');
+    // For regular users, use their associated tenant. The tenant doc is
+    // resolved separately and req.user is left untouched: replacing it with a
+    // populated copy would leak the full tenant object into any document that
+    // saves req.user.tenantId (it must stay the bare tenant id).
+    const user = await User.findById(req.user._id);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
@@ -53,8 +56,11 @@ const tenantMiddleware = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'User not associated with any tenant' });
     }
 
-    req.tenant = user.tenantId;
-    req.user = user; // Update user with populated tenant
+    const tenant = await Tenant.findById(user.tenantId);
+    if (!tenant) {
+      return res.status(404).json({ success: false, message: 'Tenant not found' });
+    }
+    req.tenant = tenant;
     next();
   } catch (err) {
     console.error('Tenant middleware error:', err);

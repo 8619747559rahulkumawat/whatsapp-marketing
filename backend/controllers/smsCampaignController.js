@@ -209,6 +209,7 @@ exports.createCampaign = async (req, res) => {
 
     const campaign = await SmsCampaign.create({
       ...req.body,
+      gateway: req.body.gateway || 'twilio',
       recipients,
       tenantId: req.tenant._id,
       userId: req.user._id,

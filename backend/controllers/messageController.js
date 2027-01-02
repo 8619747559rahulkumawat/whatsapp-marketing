@@ -567,7 +567,9 @@ const escapeCsvCell = (v) => {
 
 exports.exportMessages = async (req, res) => {
   try {
-    const format = String(req.query.format || 'csv').toLowerCase() === 'xlsx' ? 'xlsx' : 'csv';
+    const format = ['xlsx', 'json'].includes(String(req.query.format || 'csv').toLowerCase())
+      ? String(req.query.format).toLowerCase()
+      : 'csv';
     const isAdminUser = ['admin', 'super_admin'].includes(req.user.role);
     const filter = isAdminUser ? {} : { userId: req.user._id };
 
@@ -603,26 +605,51 @@ exports.exportMessages = async (req, res) => {
 
     const adminId = req.user._id.toString();
     const fmtDate = (d) => (d ? new Date(d).toISOString().replace('T', ' ').slice(0, 19) : '');
+
+    // Contact names for the "Contact Name" column: resolved from the Contact
+    // collection by phone, scoped like the message list (admins get all
+    // contacts in scope, users only their own).
+    const phones = [...new Set(messages.map((m) => m.to).filter(Boolean))];
+    const nameByPhone = new Map();
+    if (phones.length) {
+      try {
+        const Contact = require('../models/Contact');
+        const scope = isAdminUser ? { phone: { $in: phones } } : { userId: req.user._id, phone: { $in: phones } };
+        const contacts = await Contact.find(scope).select('phone name').lean();
+        for (const c of contacts) if (c.name) nameByPhone.set(c.phone, c.name);
+      } catch { /* contact name is best-effort */ }
+    }
+
     const rows = messages.map((m) => {
       const isOtherUser = isAdminUser && String(m.userId) !== adminId;
+      const ts = m.createdAt ? new Date(m.createdAt) : null;
       return {
-        Date: fmtDate(m.createdAt),
-        To: isOtherUser ? '[Private]' : (m.to || ''),
-        Type: m.messageType || 'text',
-        Status: m.status || '',
-        Campaign: m.campaignId?.name || '',
-        Content: isOtherUser ? '[Private Message]' : (m.content || ''),
+        'Message ID': String(m._id || ''),
+        'Contact Name': isOtherUser ? '[Private]' : (nameByPhone.get(m.to) || ''),
+        'Phone Number': isOtherUser ? '[Private]' : (m.to || ''),
+        'Message Content': isOtherUser ? '[Private Message]' : (m.content || ''),
+        Channel: m.messageType || 'text',
+        'Campaign Name': m.campaignId?.name || '',
+        'Sending Date': ts ? ts.toISOString().slice(0, 10) : '',
+        'Sending Time': ts ? ts.toISOString().slice(11, 19) : '',
+        'Delivery Status': m.status || '',
+        'Provider Message ID': isOtherUser ? '' : (m.waMessageId || ''),
+        'Error Details': m.statusReason || '',
         'Media URL': isOtherUser ? '' : (m.mediaUrl || ''),
-        'WhatsApp Message ID': isOtherUser ? '' : (m.waMessageId || ''),
         'Sent At': fmtDate(m.sentAt),
         'Delivered At': fmtDate(m.deliveredAt),
-        'Read At': fmtDate(m.readAt),
-        'Failure Reason': m.statusReason || ''
+        'Read At': fmtDate(m.readAt)
       };
     });
 
     const filenameBase = `Messages_Export_${new Date().toISOString().slice(0, 10)}`;
     res.setHeader('X-Export-Count', String(rows.length));
+
+    if (format === 'json') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename=${filenameBase}.json`);
+      return res.send(JSON.stringify({ success: true, count: rows.length, messages: rows }, null, 2));
+    }
 
     if (format === 'xlsx') {
       const ExcelJS = require('exceljs');
@@ -633,7 +660,7 @@ exports.exportMessages = async (req, res) => {
       // Excel cell hard limit is 32767 chars; truncate only beyond that.
       ws.addRows(rows.map((r) => {
         const out = { ...r };
-        if (typeof out.Content === 'string' && out.Content.length > 32000) out.Content = out.Content.slice(0, 32000);
+        if (typeof out['Message Content'] === 'string' && out['Message Content'].length > 32000) out['Message Content'] = out['Message Content'].slice(0, 32000);
         return out;
       }));
       const buf = await wb.xlsx.writeBuffer();
