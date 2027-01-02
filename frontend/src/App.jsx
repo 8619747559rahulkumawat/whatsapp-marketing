@@ -19,6 +19,9 @@ const Pricing = lazyWithRetry(() => import('./pages/Pricing'));
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
 const Campaigns = lazyWithRetry(() => import('./pages/Campaigns'));
 const CampaignDetail = lazyWithRetry(() => import('./pages/CampaignDetail'));
+const Segments = lazyWithRetry(() => import('./pages/Segments'));
+const ROI = lazyWithRetry(() => import('./pages/ROI'));
+const FrequencyCap = lazyWithRetry(() => import('./pages/FrequencyCap'));
 const BulkSms = lazyWithRetry(() => import('./pages/BulkSms'));
 const WhatsAppSessions = lazyWithRetry(() => import('./pages/WhatsAppSessions'));
 const Contacts = lazyWithRetry(() => import('./pages/Contacts'));
@@ -127,6 +130,9 @@ export default function App() {
           <Route path="/integrations" element={<Integrations />} />
           <Route path="/scheduled-campaigns" element={<ScheduledCampaigns />} />
           <Route path="/group-scraper" element={<GroupScraper />} />
+          <Route path="/segments" element={<Segments />} />
+          <Route path="/roi" element={<ROI />} />
+          <Route path="/frequency-caps" element={<FrequencyCap />} />
           <Route path="/sms-fallback" element={<SmsFallback />} />
           <Route path="/data-capture" element={<DataCapture />} />
           <Route path="/compliance" element={<Compliance />} />

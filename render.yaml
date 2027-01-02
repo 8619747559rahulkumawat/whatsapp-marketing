@@ -53,3 +53,8 @@ services:
         value: /tmp/sessions
       - key: EMAIL_ENCRYPTION_KEY
         sync: false
+      # HMAC token used to verify Meta Cloud API status webhook callbacks.
+      # Generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+      # Must match the verify token configured in the Meta App webhook setup.
+      - key: WHATSAPP_WEBHOOK_VERIFY_TOKEN
+        sync: false
