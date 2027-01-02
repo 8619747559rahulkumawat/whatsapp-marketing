@@ -168,6 +168,9 @@ app.use('/api/import-contacts', require('../routes/importContacts'));
 app.use('/api/segments', require('../routes/segments'));
 app.use('/api/roi', require('../routes/roi'));
 app.use('/api/frequency-caps', require('../routes/frequencyCaps'));
+app.use('/api/ai/commands', require('../routes/nlCommand'));
+app.use('/api/cloud-account', require('../routes/cloudAccount'));
+app.use('/api/ab-tests', require('../routes/abTests'));
 app.use(errorHandler);
 
 // --- test helpers ------------------------------------------------------------
@@ -426,6 +429,7 @@ async function main() {
 
   // --- Campaigns ---
   let campaignId = '';
+  let abTestId = '';
   await test('campaign create/list/duplicate/cancel lifecycle', async () => {
     const c = await api('POST', '/api/campaigns', { name: 'January Sale', type: 'bulk', message: 'Hello {name}', contactIds: [], groupIds: [] }, { cookie: userCookie });
     assert.strictEqual(c.status, 201, JSON.stringify(c.json));
@@ -812,6 +816,146 @@ async function main() {
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     assert.ok(typeof r.json.summary.creditsSpent === 'number');
     assert.ok(typeof r.json.summary.messagesSent === 'number');
+  });
+
+  // --- NL AI command engine ---
+  await test('NL command lists available commands', async () => {
+    const r = await api('GET', '/api/ai/commands/', null, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, `status=${r.status} body=${JSON.stringify(r.json).slice(0,200)}`);
+    assert.ok(r.json.commands.length >= 6, `n=${r.json.commands?.length}`);
+    assert.ok(r.json.commands.some((c) => c.name === 'campaign_performance'));
+  });
+
+  await test('NL command: show best-performing campaigns (read)', async () => {
+    const r = await api('POST', '/api/ai/commands/command', { command: 'Show me my best performing campaigns' }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.intent, 'campaign_performance');
+    assert.ok(Array.isArray(r.json.data.campaigns));
+  });
+
+  await test('NL command: campaign ROI (read)', async () => {
+    const r = await api('POST', '/api/ai/commands/command', { command: 'Analyze my campaign ROI' }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.intent, 'campaign_roi');
+    assert.ok(typeof r.json.data.totalCostCredits === 'number');
+  });
+
+  await test('NL command: find inactive customers (read)', async () => {
+    const r = await api('POST', '/api/ai/commands/command', { command: 'Find customers who have not replied' }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.intent, 'find_inactive');
+    assert.ok(Array.isArray(r.json.data.inactive));
+  });
+
+  await test('NL write command requires confirmation first', async () => {
+    const r = await api('POST', '/api/ai/commands/command', { command: 'Create a campaign for Jaipur customers' }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.intent, 'create_campaign');
+    assert.strictEqual(r.json.confirmRequired, true);
+  });
+
+  await test('NL write command executes on confirm', async () => {
+    const r = await api('POST', '/api/ai/commands/command', { command: 'Create a campaign for Jaipur customers', confirm: true, body: { campaignName: 'NL Jaipur Camp' } }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.confirmRequired, false);
+    assert.match(r.json.answer, /NL Jaipur Camp/);
+  });
+
+  await test('NL command: create segment', async () => {
+    const r = await api('POST', '/api/ai/commands/command', { command: 'Create a segment named NL Seg', confirm: true, body: { segmentName: 'NL Seg' } }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.intent, 'create_segment');
+    assert.strictEqual(r.json.data.segment.name, 'NL Seg');
+  });
+
+  await test('NL command: unknown intent returns help', async () => {
+    const r = await api('POST', '/api/ai/commands/command', { command: 'teleport me to the moon' }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.intent, 'unknown');
+    assert.ok(r.json.answer.includes("didn't understand"));
+  });
+
+  // --- Meta Cloud account management ---
+  await test('cloud account fails cleanly without credentials', async () => {
+    const tok = process.env.WHATSAPP_CLOUD_ACCESS_TOKEN; const pid = process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID;
+    delete process.env.WHATSAPP_CLOUD_ACCESS_TOKEN; delete process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID;
+    const r = await api('POST', '/api/cloud-account/account/sync', {}, { cookie: userCookie });
+    process.env.WHATSAPP_CLOUD_ACCESS_TOKEN = tok; process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID = pid;
+    assert.strictEqual(r.status, 503, `status=${r.status} body=${JSON.stringify(r.json).slice(0,200)}`);
+    assert.strictEqual(r.json.code, 'CLOUD_API_UNAVAILABLE');
+  });
+
+  await test('cloud templates sync fails cleanly without credentials', async () => {
+    const tok = process.env.WHATSAPP_CLOUD_ACCESS_TOKEN; const pid = process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID;
+    delete process.env.WHATSAPP_CLOUD_ACCESS_TOKEN; delete process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID;
+    const r = await api('POST', '/api/cloud-account/templates/sync', {}, { cookie: userCookie });
+    process.env.WHATSAPP_CLOUD_ACCESS_TOKEN = tok; process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID = pid;
+    assert.strictEqual(r.status, 503, `status=${r.status} body=${JSON.stringify(r.json).slice(0,200)}`);
+  });
+
+  await test('cloud account/templates list endpoints work empty', async () => {
+    const a = await api('GET', '/api/cloud-account/account', null, { cookie: userCookie });
+    assert.strictEqual(a.status, 200);
+    const t = await api('GET', '/api/cloud-account/templates', null, { cookie: userCookie });
+    assert.strictEqual(t.status, 200);
+    const e = await api('GET', '/api/cloud-account/errors', null, { cookie: userCookie });
+    assert.strictEqual(e.status, 200);
+  });
+
+  // --- A/B testing ---
+  await test('A/B test create + validate variants', async () => {
+    const r = await api('POST', '/api/ab-tests', {
+      name: 'Subject Line Test',
+      baseCampaignId: campaignId,
+      variantSize: 1,
+      variants: [{ label: 'A', message: 'Variant A text' }, { label: 'B', message: 'Variant B text' }]
+    }, { cookie: userCookie });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.json));
+    assert.strictEqual(r.json.test.variants.length, 2);
+    assert.strictEqual(r.json.test.status, 'draft');
+    abTestId = r.json.test._id;
+  });
+
+  await test('A/B test rejects fewer than 2 variants', async () => {
+    const r = await api('POST', '/api/ab-tests', { name: 'Bad', baseCampaignId: campaignId, variants: [{ label: 'A', message: 'x' }] }, { cookie: userCookie });
+    assert.strictEqual(r.status, 400);
+  });
+
+  await test('A/B test start fails cleanly without Cloud credentials', async () => {
+    const tok = process.env.WHATSAPP_CLOUD_ACCESS_TOKEN; const pid = process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID;
+    delete process.env.WHATSAPP_CLOUD_ACCESS_TOKEN; delete process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID;
+    const r = await api('POST', `/api/ab-tests/${abTestId}/start`, {}, { cookie: userCookie });
+    process.env.WHATSAPP_CLOUD_ACCESS_TOKEN = tok; process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID = pid;
+    assert.strictEqual(r.status, 503, `status=${r.status} body=${JSON.stringify(r.json).slice(0,200)}`);
+    assert.strictEqual(r.json.code, 'CLOUD_API_UNAVAILABLE');
+  });
+
+  await test('A/B test finish computes metrics from real records + picks winner', async () => {
+    const Message = getModel('Message');
+    const ABTestModel = getModel('ABTest');
+    const t = await api('GET', `/api/ab-tests/${abTestId}`, null, { cookie: userCookie });
+    const testDoc = await ABTestModel.findOne({ _id: abTestId });
+    testDoc.variants[0].contacts = ['+917770001234'];
+    testDoc.variants[1].contacts = ['+917770005678'];
+    await testDoc.save();
+    const User = getModel('User');
+    const registered = await User.findOne({ email: 'ravi@rsendix.test' });
+    const userTenant = registered.tenantId;
+    await Message.create({ userId: user._id, tenantId: userTenant, to: '+917770001234', content: 'ab A', status: 'delivered', messageType: 'text', sentAt: new Date() });
+    await Message.create({ userId: user._id, tenantId: userTenant, to: '+917770001234', content: 'ab A2', status: 'read', messageType: 'text', sentAt: new Date() });
+    const r = await api('POST', `/api/ab-tests/${abTestId}/finish`, {}, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json).slice(0,300));
+    assert.strictEqual(r.json.test.status, 'completed');
+    assert.strictEqual(r.json.test.winnerLabel, 'A', `winner=${r.json.test.winnerLabel} variants=${JSON.stringify(r.json.test.variants)}`);
+    assert.ok(r.json.test.variants[0].readCount >= 1);
+  });
+
+  await test('A/B test list + delete', async () => {
+    const l = await api('GET', '/api/ab-tests', null, { cookie: userCookie });
+    assert.strictEqual(l.status, 200);
+    assert.ok(l.json.tests.some((t) => t._id === abTestId));
+    const d = await api('DELETE', `/api/ab-tests/${abTestId}`, null, { cookie: userCookie });
+    assert.strictEqual(d.status, 200);
   });
 
   // --- summary ---

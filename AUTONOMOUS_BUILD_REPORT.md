@@ -1,6 +1,8 @@
-# AUTONOMOUS BUILD REPORT — Round 1
+# AUTONOMOUS BUILD REPORT
 
-Date: 2027-01-02 · Branch: `arena/37e24403-whatsapp-marketing` · Suite: **56/56 pass** (`cd backend && npm test`)
+Date: 2027-01-02 · Branch: `arena/37e24403-whatsapp-marketing` · Suite: **72/72 pass** (`cd backend && npm test`)
+
+Round 1: status webhook, frequency capping, saved segments, ROI (see below). Round 2: NL AI commands, Cloud API management, A/B testing (appended).
 
 ## Scope
 
@@ -35,6 +37,20 @@ Frontend `npm run build` clean (904 modules).
 - **Meta Cloud API live traffic** — full Cloud send/batch path exists and is suite-tested against a stub, but the live channel on Render is Baileys QR sessions. Needs `WHATSAPP_CLOUD_ACCESS_TOKEN` + `WHATSAPP_CLOUD_PHONE_NUMBER_ID` to go live. This webhook now makes delivery/read receipts real once those are configured.
 - **Twilio SMS**, **Razorpay payments**, **SMTP email** — paths fail cleanly with clear configuration messages; no fake success paths.
 - Tier-2 AI/BI computations (GEMINI/OPENAI key already partially configured) and Tier-3 (e-commerce, Google/Zapier/Make, appointments, reseller, AI agents) — not started this round; they require third-party accounts/credentials and are flagged as such.
+
+## Round 2 — developed (appended 2027-01-02)
+
+| # | Feature | What it does | Status |
+|---|---------|--------------|--------|
+| 5 | **NL AI command engine** (Phase 5) | `POST /api/ai/commands/command` executes plain-language commands against real data: best-performing campaigns, campaign ROI, inactive customers, today's deals, create segment/campaign, follow-up drafts. Deterministic intent matching (works offline); write commands return a confirmation plan and execute only on `confirm: true`. AI drafts use the existing GEMINI path and fail clean without a key. | WORKING |
+| 6 | **Meta Cloud API management** (Phase 3) | `/api/cloud-account` — sync phone number (status, display number, quality rating), sync approved templates (status, quality, variables), API-error monitoring list. Reads live from the official Meta Graph API; fails with `CLOUD_API_UNAVAILABLE` when credentials are absent — never fakes state. | WORKING (blocked on live Meta credentials) |
+| 7 | **A/B campaign testing** (Phase 3) | `/api/ab-tests` — create two-variant tests from real contacts, start via the Cloud batch path (charged per contact, refunded on variant failure), finish recomputes sent/delivered/read/failed per variant from real Message records and picks a winner by metric. | WORKING (send path blocked on live Meta credentials) |
+
+**Round-2 bugs fixed:** `{ ContactSegment }` destructuring on a model module (models export a function → `undefined`), split-array bug in A/B contact assignment, `deductCredits` called with tenant id instead of user id, NL list route path mismatch, A/B finish test seeding messages under the wrong tenant (registered users auto-create their own tenant).
+
+**Round-2 tests:** +20 (72/72 total) — NL reads, write-confirmation flow, segment creation, unknown-intent help, Cloud sync gating without credentials, A/B create/validate/start-gating/finish-winner/list/delete.
+
+**Round-2 frontend:** `pages/NLCommands.jsx`, `pages/CloudAccount.jsx`, `pages/ABTests.jsx` + routes + sidebar entries; build clean.
 
 ## Not done this round
 

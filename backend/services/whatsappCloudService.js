@@ -288,9 +288,44 @@ const cancelJob = (jobId) => {
   return updateJob(jobId, { status: 'cancelled', completedAt: new Date().toISOString() });
 };
 
+// ---------------------------------------------------------------------------
+// Account / phone / template read operations (Meta Graph API)
+// ---------------------------------------------------------------------------
+
+const isConfigured = () => !!(process.env.WHATSAPP_CLOUD_ACCESS_TOKEN && process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID);
+
+async function graphGet(path) {
+  const { accessToken, apiVersion } = getCloudConfig();
+  const url = path.startsWith('http') ? path : `https://graph.facebook.com/${apiVersion}/${path}`;
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = new Error(`Meta Graph API ${r.status}: ${JSON.stringify(body.error || body).slice(0, 300)}`);
+    e.status = r.status;
+    throw e;
+  }
+  return body;
+}
+
+// Live phone-number state: status, display number, quality rating.
+const getPhoneNumber = async () => {
+  const { phoneNumberId } = getCloudConfig();
+  return graphGet(`/${phoneNumberId}`);
+};
+
+// All approved templates for the phone number's business account.
+const getTemplates = async () => {
+  const { phoneNumberId } = getCloudConfig();
+  const data = await graphGet(`/${phoneNumberId}/message_templates?limit=100`);
+  return data.data || [];
+};
+
 module.exports = {
   startTemplateBatch,
   getJob,
   cancelJob,
-  sendTemplateMessage
+  sendTemplateMessage,
+  isConfigured,
+  getPhoneNumber,
+  getTemplates
 };
