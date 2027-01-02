@@ -139,3 +139,34 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
 
 - Template Cloud approval sync + SMS/Razorpay/email live checks once keys are added in Render (see `API_SETUP_GUIDE.md`).
 - Owner manual checks listed in `TEST_REPORT.md`.
+
+## 2027-01-02 — Audit-fix pass (verified end-to-end)
+
+- **Admin actions were not audit-logged (P0, Phase 14).** `middleware/audit.js`
+  existed but no admin or wallet route used it. Wired `auditMiddleware` into
+  every admin mutation (`createUser`, `updateUser`, `deleteUser`,
+  `updateSetting`, `updateUserPlan`, `updateMyCredits`) and wallet
+  `add`/`deduct`. Verified: audit rows written on real admin calls.
+- **Contact import had no preview (Phase 4/9).** Added `?preview=true` to
+  `contactController.importContacts`: parses CSV/XLSX, formats + validates
+  phones, dedupes within the file and against saved contacts, returns
+  `{preview, valid, invalid, duplicates, willImport, rows}` and writes
+  nothing. Import now also reads `Tags` and `Group` columns into the saved
+  contact. Invalid numbers are reported, never saved.
+- **Messages export columns + JSON (Phase 8).** Rows now match the required
+  spec: Message ID, Contact Name, Phone Number, Message Content, Channel,
+  Campaign Name, Sending Date, Sending Time, Delivery Status, Provider
+  Message ID, Error Details (extras retained). Contact names resolved from
+  the Contact collection by phone with the same scoping/masking as the list.
+  Added a real JSON export branch; `format=json` no longer falls through to CSV.
+- **Tenant pollution in `tenantMiddleware` (P1).** The middleware replaced
+  `req.user` with a populated copy, so any controller saving
+  `req.user.tenantId` embedded the full tenant document where an ObjectId was
+  expected. Now the tenant doc is resolved into `req.tenant` and `req.user`
+  is left untouched.
+- **SMS gateway default (Phase 7).** `createCampaign` now defaults
+  `gateway` to `twilio`; previously an omitted gateway made every send fail
+  with "undefined gateway sending is not configured yet".
+
+Verification: `node tests/runIntegrationTests.js` → **42/42 pass**.
+Frontend production build passes. All touched backend files `node --check` clean.

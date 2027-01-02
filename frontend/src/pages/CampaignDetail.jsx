@@ -8,6 +8,10 @@ export default function CampaignDetail() {
   const { id } = useParams();
   const [campaign, setCampaign] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [roi, setRoi] = useState(null);
+  const [revenue, setRevenue] = useState('');
+  const [roiResult, setRoiResult] = useState(null);
+  const [roiError, setRoiError] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -16,13 +20,29 @@ export default function CampaignDetail() {
 
   const fetchCampaign = async () => {
     try {
-      const [campRes, msgRes] = await Promise.all([
+      const [campRes, msgRes, roiRes] = await Promise.all([
         API.get(`/campaigns/${id}`),
-        API.get(`/campaigns/${id}/messages`)
+        API.get(`/campaigns/${id}/messages`),
+        API.get('/roi/campaign-costs')
       ]);
       if (campRes.data.success) setCampaign(campRes.data.campaign);
       if (msgRes.data.success) setMessages(msgRes.data.messages);
+      if (roiRes.data.success) {
+        const row = roiRes.data.campaigns.find((c) => String(c.campaignId) === String(id));
+        setRoi(row || null);
+      }
     } catch { console.error("API Error"); } finally { setLoading(false); }
+  };
+
+  const calculateRoi = async () => {
+    const rev = Number(revenue);
+    if (!revenue || isNaN(rev) || rev < 0) { setRoiError('Enter a valid non-negative revenue amount'); setRoiResult(null); return; }
+    setRoiError('');
+    try {
+      const { data } = await API.post('/roi/calculate', { campaignId: id, revenue: rev });
+      if (data.success) setRoiResult(data.result);
+      else setRoiError(data.message || 'Calculation failed');
+    } catch (err) { setRoiError(err.response?.data?.message || err.message); }
   };
 
   if (loading) return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500" /></div>;
@@ -61,6 +81,72 @@ export default function CampaignDetail() {
             </div>
           ))}
         </div>
+      </div>
+
+      <div className="glass-card p-4 sm:p-6">
+        <h3 className="text-white font-semibold mb-4">Campaign ROI & Cost</h3>
+        {roi ? (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {[
+                { label: 'Messages Sent', value: roi.messagesSent, color: 'text-white' },
+                { label: 'Delivered', value: roi.delivered, color: 'text-green-400' },
+                { label: 'Failed', value: roi.failed, color: 'text-red-400' },
+                { label: 'Est. Cost (credits)', value: roi.estimatedCostCredits, color: 'text-purple-400' },
+              ].map((s, idx) => (
+                <div key={idx} className="text-center p-4 rounded-xl bg-white/5">
+                  <p className={`text-xl sm:text-2xl font-bold ${s.color}`}>{s.value}</p>
+                  <p className="text-gray-400 text-sm mt-1">{s.label}</p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+              <div className="flex-1">
+                <label className="block text-gray-400 text-sm mb-1">Attributed revenue (credits)</label>
+                <input
+                  type="number" min="0" value={revenue}
+                  onChange={(e) => setRevenue(e.target.value)}
+                  placeholder="e.g. 500"
+                  className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white focus:outline-none focus:border-purple-500"
+                />
+              </div>
+              <button
+                onClick={calculateRoi}
+                className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-medium transition-colors"
+              >
+                Calculate ROI
+              </button>
+            </div>
+            {roiError && <p className="mt-3 text-red-400 text-sm">{roiError}</p>}
+            {roiResult && (
+              <div className="mt-4 p-4 rounded-xl bg-white/5">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+                  <div>
+                    <p className="text-2xl font-bold text-white">{roiResult.revenue}</p>
+                    <p className="text-gray-400 text-sm">Revenue</p>
+                  </div>
+                  <div>
+                    <p className="text-2xl font-bold text-red-400">{roiResult.costCredits}</p>
+                    <p className="text-gray-400 text-sm">Cost</p>
+                  </div>
+                  <div>
+                    <p className={`text-2xl font-bold ${roiResult.profitCredits >= 0 ? 'text-green-400' : 'text-red-400'}`}>{roiResult.profitCredits}</p>
+                    <p className="text-gray-400 text-sm">Profit</p>
+                  </div>
+                  <div>
+                    <p className={`text-2xl font-bold ${roiResult.roiPercent == null ? 'text-gray-400' : roiResult.roiPercent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                      {roiResult.roiPercent == null ? 'n/a' : `${roiResult.roiPercent}%`}
+                    </p>
+                    <p className="text-gray-400 text-sm">ROI</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-gray-400 text-sm">Cost per message: {roiResult.costPerMessage} credits</p>
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="text-gray-400 text-sm">No message records for this campaign yet — cost and ROI appear after the first send.</p>
+        )}
       </div>
 
       <div className="glass-card p-4 sm:p-6">

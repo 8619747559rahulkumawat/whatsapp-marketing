@@ -19,6 +19,12 @@ const Pricing = lazyWithRetry(() => import('./pages/Pricing'));
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
 const Campaigns = lazyWithRetry(() => import('./pages/Campaigns'));
 const CampaignDetail = lazyWithRetry(() => import('./pages/CampaignDetail'));
+const Segments = lazyWithRetry(() => import('./pages/Segments'));
+const ROI = lazyWithRetry(() => import('./pages/ROI'));
+const FrequencyCap = lazyWithRetry(() => import('./pages/FrequencyCap'));
+const NLCommands = lazyWithRetry(() => import('./pages/NLCommands'));
+const CloudAccount = lazyWithRetry(() => import('./pages/CloudAccount'));
+const ABTests = lazyWithRetry(() => import('./pages/ABTests'));
 const BulkSms = lazyWithRetry(() => import('./pages/BulkSms'));
 const WhatsAppSessions = lazyWithRetry(() => import('./pages/WhatsAppSessions'));
 const Contacts = lazyWithRetry(() => import('./pages/Contacts'));
@@ -127,6 +133,12 @@ export default function App() {
           <Route path="/integrations" element={<Integrations />} />
           <Route path="/scheduled-campaigns" element={<ScheduledCampaigns />} />
           <Route path="/group-scraper" element={<GroupScraper />} />
+          <Route path="/segments" element={<Segments />} />
+          <Route path="/roi" element={<ROI />} />
+          <Route path="/frequency-caps" element={<FrequencyCap />} />
+          <Route path="/ai-commands" element={<NLCommands />} />
+          <Route path="/cloud-account" element={<CloudAccount />} />
+          <Route path="/ab-tests" element={<ABTests />} />
           <Route path="/sms-fallback" element={<SmsFallback />} />
           <Route path="/data-capture" element={<DataCapture />} />
           <Route path="/compliance" element={<Compliance />} />

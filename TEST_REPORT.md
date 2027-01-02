@@ -59,3 +59,37 @@ unaffected.
 - No messages sent to real customers; no unsolicited sends.
 - No production data mutated by tests (stubbed layers only).
 - No destructive DB changes; no migrations performed.
+
+## 2027-01-02 — Real-HTTP integration suite (Phase 17)
+
+New: `backend/tests/runIntegrationTests.js` (+ `fakeMongoose.js`, an
+in-memory mongoose engine). The suite boots the **actual route modules** on a
+real express app over a real TCP socket and drives them with HTTP requests.
+Models are served in-memory; external providers (Baileys, Twilio, Meta Cloud
+API, SMTP) are stubbed at the module boundary — controllers, middleware,
+validation, consent enforcement, credits, and RBAC all run for real. Nothing
+is sent to any real provider.
+
+**Result: 42/42 pass.** Coverage:
+
+- Auth: register policy/disposable/duplicate, login wrong/right, httpOnly
+  cookie, me, logout, unauthenticated 401.
+- RBAC: user blocked from admin routes (403), admin allowed, admin credit
+  add admin-only + tenant-scoped (cross-tenant 404).
+- Contacts: create/format, duplicate rejection, search filter, owner-scoped
+  update, delete, CSV import save + dedupe, **import preview writes nothing**,
+  CSV export honors search, XLSX magic bytes.
+- Templates: CRUD. Campaigns: create/list/duplicate/cancel.
+- Dashboard: stats from real records. Wallet: charge/refund/transactions.
+- WhatsApp: single send records + charges; failure refunds; opted-out single
+  send blocked pre-charge; bulk filters opted-out before charging (1 charged);
+  Cloud template batch success + per-recipient results + provider failure
+  recorded + `confirmOptIn` gate.
+- SMS: missing-gateway fails cleanly; Twilio send with consent (1 sent, 1
+  opted-out failed with reason, exactly 1 provider call); invalid recipients
+  rejected.
+- Messages: status filter, export CSV (formula-injection guard + all 11 spec
+  columns), XLSX, JSON, status update.
+- Audit: admin actions write audit rows.
+
+Run: `cd backend && npm test`.

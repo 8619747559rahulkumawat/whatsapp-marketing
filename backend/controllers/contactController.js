@@ -13,6 +13,22 @@ const { Readable } = require('stream');
 // Supports: search, groupId, tag, status (active|opted_out), source, country (phone prefix digits), from/to dates.
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Import-row normalization: format + validate phone numbers, drop the rest.
+// Returns { normalized, invalid } — invalid rows are reported, never saved.
+const normalizeContactsForImport = (rows = []) => {
+  const normalized = [];
+  const invalid = [];
+  for (const row of rows) {
+    const phone = formatPhoneNumber(row.phone || '');
+    if (!/^\+?\d{10,15}$/.test(phone)) {
+      invalid.push({ phone: row.phone, reason: 'invalid phone number' });
+      continue;
+    }
+    normalized.push({ ...row, phone });
+  }
+  return { normalized, invalid };
+};
+
 // Resolve the user's CURRENT WhatsApp session server-side: their most recently
 // active session that has a live linked socket; falling back to their most
 // recently updated session (e.g. socket still restoring after a restart).
@@ -282,19 +298,70 @@ exports.importContacts = async (req, res) => {
           .on('error', reject);
       });
     }
+
+    // Normalize rows: name / phone / email / tags / group from common header
+    // spellings. Tags and group columns are supported per the import spec.
+    const pick = (row, ...keys) => {
+      for (const k of keys) {
+        const v = row[k];
+        if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim();
+      }
+      return '';
+    };
+    const normalized = results.map((row) => ({
+      name: pick(row, 'name', 'Name', 'contact name', 'Contact Name', 'full_name', 'full name'),
+      phone: pick(row, 'phone', 'Phone', 'phone number', 'Phone Number', 'mobile', 'Mobile', 'mobile_number', 'number'),
+      email: pick(row, 'email', 'Email', 'email address'),
+      tags: pick(row, 'tags', 'Tags').split(/[,;]/).map((t) => t.trim()).filter(Boolean),
+      group: pick(row, 'group', 'Group')
+    }));
+
+    // Validation: format the phone, drop invalid rows, dedupe within the file
+    // by last-10 digits (same rule the rest of the app uses).
+    const { normalized: valid, invalid } = normalizeContactsForImport(normalized);
+    const existing = new Set(
+      (await Contact.find({ userId: req.user._id, phone: { $in: valid.map((r) => r.phone) } }).select('phone').lean())
+        .map((c) => String(c.phone).replace(/[^0-9]/g, '').slice(-10))
+    );
+    const previewRows = [];
+    let duplicates = 0;
+    for (const row of valid) {
+      const last10 = row.phone.replace(/[^0-9]/g, '').slice(-10);
+      if (existing.has(last10) || previewRows.some((r) => r.last10 === last10)) {
+        duplicates++;
+        continue;
+      }
+      previewRows.push({ ...row, last10 });
+    }
+
+    // Preview mode: report exactly what a save would do — nothing is written.
+    if (String(req.query.preview || '').toLowerCase() === 'true') {
+      return res.json({
+        success: true,
+        preview: true,
+        total: results.length,
+        valid: previewRows.length,
+        invalid: invalid.length,
+        duplicates,
+        willImport: previewRows.length,
+        rows: previewRows.map((r) => ({ name: r.name, phone: r.phone, email: r.email, tags: r.tags, group: r.group }))
+      });
+    }
+
     let imported = 0;
     let skipped = 0;
-    for (const row of results) {
+    for (const row of previewRows) {
       try {
-        const phone = formatPhoneNumber(row.phone || row.Phone || row.mobile || row.mobile_number);
-        const exists = await Contact.findOne({ userId: req.user._id, phone });
+        const exists = await Contact.findOne({ userId: req.user._id, phone: row.phone });
         if (!exists) {
           await Contact.create({
             userId: req.user._id,
             tenantId: req.tenant?._id || req.user.tenantId,
-            name: row.name || row.Name || row.full_name || '',
-            phone,
-            email: row.email || row.Email || '',
+            name: row.name,
+            phone: row.phone,
+            email: row.email,
+            tags: row.tags,
+            groups: row.group ? [row.group] : [],
             source: 'import'
           });
           imported++;

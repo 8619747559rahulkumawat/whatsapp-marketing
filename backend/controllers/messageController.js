@@ -7,6 +7,7 @@ const whatsappService = require('../services/whatsappService');
 const whatsappCloudService = require('../services/whatsappCloudService');
 const { formatPhoneNumber, calculateCreditsNeeded } = require('../utils/helpers');
 const { deductCredits, refundCredits } = require('../utils/credits');
+const { checkFrequencyCap } = require('../utils/frequencyCap');
 
 // --- Consent enforcement helpers (opted-out = isBlacklisted on Contact) ---
 const last10Digits = (p) => String(p || '').replace(/[^0-9]/g, '').slice(-10);
@@ -47,6 +48,12 @@ exports.sendMessage = async (req, res) => {
         code: 'OPTED_OUT',
         message: 'This contact has opted out of messages. Remove the opt-out from Contacts if they consented again.'
       });
+    }
+
+    // Frequency cap: never charge or send to a contact that hit the cap.
+    const capVerdict = await checkFrequencyCap(req.user._id, phone);
+    if (!capVerdict.allowed) {
+      return res.status(429).json({ success: false, code: 'FREQUENCY_CAPPED', message: capVerdict.reason });
     }
 
     // Charge credits atomically before sending; refund if the send fails.
@@ -210,6 +217,29 @@ exports.sendBulk = async (req, res) => {
         }
       }
 
+      // Frequency cap: capped contacts are filtered out before any charge.
+      const cappedResults = [];
+      if (contacts.length) {
+        const capEligible = [];
+        for (const c of contacts) {
+          const verdict = await checkFrequencyCap(req.user._id, c.phone);
+          if (!verdict.allowed) {
+            cappedResults.push({ phone: c.phone || 'unknown', status: 'capped', error: verdict.reason });
+          } else {
+            capEligible.push(c);
+          }
+        }
+        contacts = capEligible;
+        if (!contacts.length) {
+          return res.status(400).json({
+            success: false,
+            code: 'ALL_CAPPED',
+            message: 'All selected contacts hit the frequency cap. No messages were sent and no credits were charged.',
+            results: [...optedOutResults, ...cappedResults]
+          });
+        }
+      }
+
       // Charge upfront for the whole batch; refund failed/skipped at the end.
       const perMsgCost = calculateCreditsNeeded(1, buttons && buttons.length > 0 ? 'button' : (mediaUrl && messageType !== 'text' ? 'media' : 'text'));
       const totalCost = perMsgCost * contacts.length;
@@ -312,12 +342,13 @@ exports.sendBulk = async (req, res) => {
       if (req.user.role !== 'admin') {
         results.forEach(r => { r.phone = '[Private]'; });
         optedOutResults.forEach(r => { r.phone = '[Private]'; });
+        cappedResults.forEach(r => { r.phone = '[Private]'; });
       }
       console.log(`[MessageController] sendBulk DONE: sent=${sent}, failed=${failed}, optedOut=${optedOutResults.length}, total=${contacts.length}`);
       if (io) {
         io.to('admin_room').emit('bulk:completed', { sent, failed, total: contacts.length });
       }
-      res.json({ success: true, results: [...results, ...optedOutResults], sent, failed, optedOut: optedOutResults.length });
+      res.json({ success: true, results: [...results, ...optedOutResults, ...cappedResults], sent, failed, optedOut: optedOutResults.length, capped: cappedResults.length });
     } finally {
       sessionLocks.delete(lockKey);
     }
@@ -391,6 +422,29 @@ exports.sendBulkWithImage = async (req, res) => {
             code: 'ALL_OPTED_OUT',
             message: 'All selected contacts have opted out. No messages were sent and no credits were charged.',
             results: optedOutResults
+          });
+        }
+      }
+
+      // Frequency cap: capped contacts are filtered out before any charge.
+      const cappedResults = [];
+      if (contacts.length) {
+        const capEligible = [];
+        for (const c of contacts) {
+          const verdict = await checkFrequencyCap(req.user._id, c.phone);
+          if (!verdict.allowed) {
+            cappedResults.push({ phone: c.phone || 'unknown', status: 'capped', error: verdict.reason });
+          } else {
+            capEligible.push(c);
+          }
+        }
+        contacts = capEligible;
+        if (!contacts.length) {
+          return res.status(400).json({
+            success: false,
+            code: 'ALL_CAPPED',
+            message: 'All selected contacts hit the frequency cap. No messages were sent and no credits were charged.',
+            results: [...optedOutResults, ...cappedResults]
           });
         }
       }
@@ -476,13 +530,14 @@ exports.sendBulkWithImage = async (req, res) => {
       if (req.user.role !== 'admin') {
         results.forEach(r => { r.phone = '[Private]'; });
         optedOutResults.forEach(r => { r.phone = '[Private]'; });
+        cappedResults.forEach(r => { r.phone = '[Private]'; });
       }
       const sent = results.filter(r => r.status === 'sent').length;
       const failed = results.filter(r => r.status === 'failed').length;
       if (io) {
         io.to('admin_room').emit('bulk:completed', { sent, failed, total: contacts.length });
       }
-      res.json({ success: true, results: [...results, ...optedOutResults], sent, failed, optedOut: optedOutResults.length });
+      res.json({ success: true, results: [...results, ...optedOutResults, ...cappedResults], sent, failed, optedOut: optedOutResults.length, capped: cappedResults.length });
     } finally {
       sessionLocks.delete(lockKey);
     }
@@ -567,7 +622,9 @@ const escapeCsvCell = (v) => {
 
 exports.exportMessages = async (req, res) => {
   try {
-    const format = String(req.query.format || 'csv').toLowerCase() === 'xlsx' ? 'xlsx' : 'csv';
+    const format = ['xlsx', 'json'].includes(String(req.query.format || 'csv').toLowerCase())
+      ? String(req.query.format).toLowerCase()
+      : 'csv';
     const isAdminUser = ['admin', 'super_admin'].includes(req.user.role);
     const filter = isAdminUser ? {} : { userId: req.user._id };
 
@@ -603,26 +660,51 @@ exports.exportMessages = async (req, res) => {
 
     const adminId = req.user._id.toString();
     const fmtDate = (d) => (d ? new Date(d).toISOString().replace('T', ' ').slice(0, 19) : '');
+
+    // Contact names for the "Contact Name" column: resolved from the Contact
+    // collection by phone, scoped like the message list (admins get all
+    // contacts in scope, users only their own).
+    const phones = [...new Set(messages.map((m) => m.to).filter(Boolean))];
+    const nameByPhone = new Map();
+    if (phones.length) {
+      try {
+        const Contact = require('../models/Contact');
+        const scope = isAdminUser ? { phone: { $in: phones } } : { userId: req.user._id, phone: { $in: phones } };
+        const contacts = await Contact.find(scope).select('phone name').lean();
+        for (const c of contacts) if (c.name) nameByPhone.set(c.phone, c.name);
+      } catch { /* contact name is best-effort */ }
+    }
+
     const rows = messages.map((m) => {
       const isOtherUser = isAdminUser && String(m.userId) !== adminId;
+      const ts = m.createdAt ? new Date(m.createdAt) : null;
       return {
-        Date: fmtDate(m.createdAt),
-        To: isOtherUser ? '[Private]' : (m.to || ''),
-        Type: m.messageType || 'text',
-        Status: m.status || '',
-        Campaign: m.campaignId?.name || '',
-        Content: isOtherUser ? '[Private Message]' : (m.content || ''),
+        'Message ID': String(m._id || ''),
+        'Contact Name': isOtherUser ? '[Private]' : (nameByPhone.get(m.to) || ''),
+        'Phone Number': isOtherUser ? '[Private]' : (m.to || ''),
+        'Message Content': isOtherUser ? '[Private Message]' : (m.content || ''),
+        Channel: m.messageType || 'text',
+        'Campaign Name': m.campaignId?.name || '',
+        'Sending Date': ts ? ts.toISOString().slice(0, 10) : '',
+        'Sending Time': ts ? ts.toISOString().slice(11, 19) : '',
+        'Delivery Status': m.status || '',
+        'Provider Message ID': isOtherUser ? '' : (m.waMessageId || ''),
+        'Error Details': m.statusReason || '',
         'Media URL': isOtherUser ? '' : (m.mediaUrl || ''),
-        'WhatsApp Message ID': isOtherUser ? '' : (m.waMessageId || ''),
         'Sent At': fmtDate(m.sentAt),
         'Delivered At': fmtDate(m.deliveredAt),
-        'Read At': fmtDate(m.readAt),
-        'Failure Reason': m.statusReason || ''
+        'Read At': fmtDate(m.readAt)
       };
     });
 
     const filenameBase = `Messages_Export_${new Date().toISOString().slice(0, 10)}`;
     res.setHeader('X-Export-Count', String(rows.length));
+
+    if (format === 'json') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename=${filenameBase}.json`);
+      return res.send(JSON.stringify({ success: true, count: rows.length, messages: rows }, null, 2));
+    }
 
     if (format === 'xlsx') {
       const ExcelJS = require('exceljs');
@@ -633,7 +715,7 @@ exports.exportMessages = async (req, res) => {
       // Excel cell hard limit is 32767 chars; truncate only beyond that.
       ws.addRows(rows.map((r) => {
         const out = { ...r };
-        if (typeof out.Content === 'string' && out.Content.length > 32000) out.Content = out.Content.slice(0, 32000);
+        if (typeof out['Message Content'] === 'string' && out['Message Content'].length > 32000) out['Message Content'] = out['Message Content'].slice(0, 32000);
         return out;
       }));
       const buf = await wb.xlsx.writeBuffer();
@@ -690,10 +772,31 @@ exports.sendCloudTemplateBatch = async (req, res) => {
       return res.status(402).json({ success: false, message: balance.reason || 'Insufficient credits', code: 'INSUFFICIENT_CREDITS', balance: balance.balance, needed: contacts.length });
     }
 
+    // Frequency cap: capped contacts are excluded from the batch (reported,
+    // never sent, never charged).
+    const cappedResults = [];
+    const eligibleContacts = [];
+    for (const c of contacts) {
+      const verdict = await checkFrequencyCap(req.user._id, c.phone || c);
+      if (!verdict.allowed) {
+        cappedResults.push({ phone: typeof c === 'string' ? c : c.phone, status: 'capped', error: verdict.reason });
+      } else {
+        eligibleContacts.push(c);
+      }
+    }
+    if (!eligibleContacts.length) {
+      return res.status(400).json({
+        success: false,
+        code: 'ALL_CAPPED',
+        message: 'All selected contacts hit the frequency cap. No messages were sent.',
+        results: cappedResults
+      });
+    }
+
     const job = whatsappCloudService.startTemplateBatch({
       user: req.user,
       tenantId: req.tenant?._id || req.user.tenantId,
-      contacts,
+      contacts: eligibleContacts,
       templateName,
       languageCode,
       components,
@@ -705,7 +808,9 @@ exports.sendCloudTemplateBatch = async (req, res) => {
     res.status(202).json({
       success: true,
       message: 'WhatsApp Cloud API batch job started',
-      job
+      job,
+      capped: cappedResults.length,
+      cappedResults
     });
   } catch (err) {
     res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });
