@@ -75,6 +75,15 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
   - Backend `Content-Disposition` filenames for contacts + group-members exports are timestamped too.
 - **Verification:** stub tests **21/21 pass** — short saved numbers now export, dedupe still collapses +91 variants, second export after adding a contact reflects the new count (4 vs 3), headers verified. Frontend build passes.
 
+## 2026-12-29 — Discovery appeared to "do nothing": config-status badges + surfaced Google errors + sticky result message
+
+- **Report:** user ran a discovery search ("manufacturers in Jaipur") and nothing appeared to happen; repeated asks to "check if it's done properly" couldn't be answered from outside because env values are (correctly) invisible externally.
+- **Fix:**
+  - New guarded `GET /api/business-growth/discover-status` returning booleans only (`placesConfigured`, `aiConfigured`) — never key values. The page now shows live badges ("Google Places: Connected ✅ / Key not set ❌", same for AI), so configuration state is self-evident in the UI after every redeploy.
+  - Discovery errors now surface Google's own error status/message (e.g. `PERMISSION_DENIED`, billing messages) in the 502 response instead of a generic failure, making restriction/enablement problems fixable from the screenshot alone.
+  - Frontend discovery result is now a **persistent** message inside the discovery card (previously a toast that auto-hid after 8s), with distinct wording for: no results, all-duplicates, and partial success — so an empty outcome explains itself instead of looking like nothing happened.
+- **Verification:** stub suite extended to **25/25 pass** — new cases: status booleans flip with env presence and never leak the key value; Google 403 body (`PERMISSION_DENIED`/billing) is surfaced in the API message. Frontend build passes.
+
 ## 2026-12-29 — Phase 6: Private AI Business Growth Engine built (Super Admin / authorized Admin only)
 
 - **Request:** implement the master prompt's Phase 6 — a private lead-discovery + scoring + AI-sales-assistant module for the platform owner's own web/design/marketing services, strictly owner-only.

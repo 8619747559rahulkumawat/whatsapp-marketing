@@ -408,8 +408,18 @@ exports.discoverLeads = async (req, res) => {
         body: JSON.stringify({ textQuery: query, maxResultCount: maxResults })
       });
       if (!resp.ok) {
-        console.error('[BusinessGrowth] Places API HTTP', resp.status);
-        return res.status(502).json({ success: false, message: `Google Places search failed (HTTP ${resp.status}). Check GOOGLE_PLACES_API_KEY and API enablement.` });
+        let gStatus = '';
+        let gMsg = '';
+        try {
+          const ej = await resp.json();
+          gStatus = ej?.error?.status || '';
+          gMsg = String(ej?.error?.message || '').slice(0, 200);
+        } catch { /* non-JSON error body */ }
+        console.error('[BusinessGrowth] Places API HTTP', resp.status, gStatus);
+        return res.status(502).json({
+          success: false,
+          message: `Google Places search failed (HTTP ${resp.status}${gStatus ? `: ${gStatus}` : ''}). ${gMsg ? `Google says: ${gMsg}` : 'Check GOOGLE_PLACES_API_KEY, Places API (New) enablement and key restrictions.'}`
+        });
       }
       data = await resp.json();
     } catch (e) {
@@ -462,6 +472,17 @@ exports.discoverLeads = async (req, res) => {
     console.error('[BusinessGrowth] discoverLeads error:', err.message);
     return res.status(500).json({ success: false, message: 'Failed to discover businesses' });
   }
+};
+
+// Configuration status for the UI badges. Booleans ONLY — never key values.
+exports.getDiscoverStatus = async (req, res) => {
+  return res.json({
+    success: true,
+    status: {
+      placesConfigured: !!process.env.GOOGLE_PLACES_API_KEY,
+      aiConfigured: !!(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY)
+    }
+  });
 };
 
 // AI sales assistant: DRAFTS ONLY. Never contacts anyone automatically.

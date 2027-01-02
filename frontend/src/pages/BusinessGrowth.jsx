@@ -42,6 +42,8 @@ export default function BusinessGrowth() {
   const [pitchService, setPitchService] = useState('');
   const [pitch, setPitch] = useState('');
   const [pitchLoading, setPitchLoading] = useState(false);
+  const [serviceStatus, setServiceStatus] = useState(null);
+  const [discoverMsg, setDiscoverMsg] = useState('');
 
   const emptyForm = { businessName: '', category: '', phone: '', email: '', website: '', city: '', state: '', country: 'India', address: '', sourceUrl: '' };
   const [form, setForm] = useState(emptyForm);
@@ -87,6 +89,12 @@ export default function BusinessGrowth() {
     }).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    API.get('/business-growth/discover-status').then(r => {
+      if (r.data.success) setServiceStatus(r.data.status);
+    }).catch(() => {});
+  }, []);
+
   const handleCreate = async (e) => {
     e.preventDefault();
     try {
@@ -104,16 +112,23 @@ export default function BusinessGrowth() {
   };
 
   const handleDiscover = async () => {
-    if (discoverQuery.trim().length < 3) { showMsg('Type a search like "manufacturers in Jaipur"'); return; }
+    if (discoverQuery.trim().length < 3) { setDiscoverMsg('Pehle kuch likho, jaise "manufacturers in Jaipur".'); return; }
     setDiscovering(true);
+    setDiscoverMsg('');
     try {
       const r = await API.post('/business-growth/discover', { query: discoverQuery.trim(), maxResults: 10 });
       if (r.data.success) {
-        showMsg(`✅ Discovery complete: ${r.data.added} new lead(s) added, ${r.data.skippedDuplicates} duplicate(s) skipped.`);
+        if (r.data.totalFound === 0) {
+          setDiscoverMsg('Is search pe koi business nahi mila. Dusra query try karo, jaise "restaurants in Jaipur" ya "textile manufacturers Rajasthan".');
+        } else if (r.data.added === 0) {
+          setDiscoverMsg(`✅ ${r.data.totalFound} business mile, lekin sab pehle se saved (duplicate) the — neeche list me dikhenge.`);
+        } else {
+          setDiscoverMsg(`✅ ${r.data.totalFound} business mile — ${r.data.added} naye lead(s) add ho gaye, ${r.data.skippedDuplicates} duplicate skip. Neeche list dekho.`);
+        }
         fetchAll();
       }
     } catch (err) {
-      showMsg(`❌ ${err.response?.data?.message || 'Discovery failed'}`);
+      setDiscoverMsg(`❌ ${err.response?.data?.message || 'Discovery failed'} — upar status badge bhi check karo.`);
     } finally {
       setDiscovering(false);
     }
@@ -253,6 +268,17 @@ export default function BusinessGrowth() {
             {discovering ? <HiOutlineRefresh size={14} className="animate-spin" /> : <HiOutlineSearch size={14} />} {discovering ? 'Searching…' : 'Find Businesses'}
           </button>
         </div>
+        <div className="flex flex-wrap gap-2 text-[11px] font-medium">
+          <span className={`px-2.5 py-1 rounded-full ${serviceStatus?.placesConfigured ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300'}`}>
+            Google Places: {serviceStatus === null ? 'checking…' : serviceStatus.placesConfigured ? 'Connected ✅' : 'Key not set ❌ — Render me GOOGLE_PLACES_API_KEY daalo'}
+          </span>
+          <span className={`px-2.5 py-1 rounded-full ${serviceStatus?.aiConfigured ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/10 text-gray-400'}`}>
+            AI Pitch: {serviceStatus === null ? 'checking…' : serviceStatus.aiConfigured ? 'Connected ✅' : 'Not set (GEMINI_API_KEY daalo)'}
+          </span>
+        </div>
+        {discoverMsg && (
+          <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-sm text-gray-200">{discoverMsg}</div>
+        )}
       </div>
 
       <div className="glass-card p-3 sm:p-4 flex flex-wrap items-end gap-2 sm:gap-3">

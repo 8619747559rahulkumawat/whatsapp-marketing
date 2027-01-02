@@ -10,6 +10,7 @@ router.use(auth, tenantMiddleware);
 router.use(businessGrowthController.requireGrowthAccess);
 
 router.get('/stats', businessGrowthController.getStats);
+router.get('/discover-status', businessGrowthController.getDiscoverStatus);
 router.get('/leads/export', businessGrowthController.exportLeads);
 router.get('/leads', businessGrowthController.listLeads);
 router.post('/leads', businessGrowthController.createLead);
