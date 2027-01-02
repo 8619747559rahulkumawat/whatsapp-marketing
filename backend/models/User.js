@@ -15,6 +15,9 @@ const userSchema = new mongoose.Schema({
   totalCreditsUsed: { type: Number, default: 0 },
   isActive: { type: Boolean, default: true },
   mustChangePassword: { type: Boolean, default: false },
+  // Phase 6: explicit opt-in for admins to access the private Business Growth
+  // Engine. super_admin always has access; regular admins only with this flag.
+  growthEngineAccess: { type: Boolean, default: false },
   avatar: { type: String, default: '' },
   apiKey: { type: String, unique: true, sparse: true },
   settings: {

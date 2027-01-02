@@ -66,6 +66,7 @@ const superAdminNav = [
     { path: '/admin/dashboard', label: 'Admin Panel', icon: HiOutlineShieldCheck },
     { path: '/admin/audit', label: 'Audit Log', icon: HiOutlineClipboardList },
     { path: '/live-chat', label: 'Live Chat', icon: FaWhatsapp },
+    { path: '/business-growth', label: 'Business Growth (Private)', icon: HiOutlineSearch },
   ]},
 ];
 
