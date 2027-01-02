@@ -75,6 +75,21 @@ Running log of fixes applied during the Phase 2 audit-fix pass (from `FEATURE_AU
   - Backend `Content-Disposition` filenames for contacts + group-members exports are timestamped too.
 - **Verification:** stub tests **21/21 pass** — short saved numbers now export, dedupe still collapses +91 variants, second export after adding a contact reflects the new count (4 vs 3), headers verified. Frontend build passes.
 
+## 2026-12-29 — Phase 6: Private AI Business Growth Engine built (Super Admin / authorized Admin only)
+
+- **Request:** implement the master prompt's Phase 6 — a private lead-discovery + scoring + AI-sales-assistant module for the platform owner's own web/design/marketing services, strictly owner-only.
+- **Built (all server-side enforced — UI hiding is not the boundary):**
+  - `BusinessLead` model (public-source fields only, placeId unique-when-present, scoring fields with reasons, status/verification enums, follow-up + assignment) and `User.growthEngineAccess` flag.
+  - `/api/business-growth/*` behind `auth + tenantMiddleware + requireGrowthAccess`: super_admin always; admin only with `growthEngineAccess=true`; everyone else 403. Non-super admins are scoped to leads they created; super_admin sees all. Every create/update/delete/export/discover/pitch writes a best-effort AuditLog entry.
+  - **Transparent scoring** (0–100 + band): no-website +35 with reason, phone +15, email +10, service-fit category +15, Google rating +5/+10 — stored with `scoreReasons` and `opportunityFlags`; deterministic `servicesSuggested` per evidence. Nothing is fabricated: unknown fields stay empty, verification defaults to `unverified`.
+  - **Manual lead entry** with duplicate detection (placeId → phone last-10 → normalized name+city → 409 with existing id).
+  - **Live discovery** via Google Places API (New) `places:searchText` (authorized API only; field mask limited to public fields). Without `GOOGLE_PLACES_API_KEY` it honestly returns 503 naming the missing env. Results dedupe against existing leads; failures are 502s that never leak response bodies.
+  - **AI sales assistant**: drafts a WhatsApp intro pitch from the lead's verified facts via the existing `aiService` (Gemini/OpenAI); 503s honestly when no provider key is set. Drafts only — the response states nothing was sent; no auto-contact anywhere.
+  - **Export** CSV (BOM + formula guard) / XLSX (exceljs + Summary sheet) of scoped leads with real counts.
+  - **Frontend**: `/business-growth` page (super-admin sidebar section "Business Growth (Private)"): stats cards, discovery box, search/status/band/verification filters, table, add-lead modal, detail view (score reasons, flags/services, status/verification/follow-up/assignment/notes, delete), AI pitch panel with copy, 403 access-denied state. Documented `GOOGLE_PLACES_API_KEY` in `API_SETUP_GUIDE.md` + `render.yaml`.
+- **Verification:** stub suite driving the **real controller** with an in-memory model layer — **22/22 pass**: guard matrix (user 403, unflagged admin 403, flagged admin pass, super pass), scoring math (65 medium / 35 low / 75 high), duplicate 409, admin scoping, update + verified timestamp + audit, stats, discover 503-no-key, discover dedupe with stubbed Places payload, pitch 503-no-key and draft-with-note, CSV export contents + count header, cross-admin 404, delete + audit. `node --check` OK on all backend files; frontend production build passes (lazy `BusinessGrowth` chunk emitted).
+- **Pending (owner action):** set `GOOGLE_PLACES_API_KEY` in Render (Places API enabled) for live discovery, and an AI provider key (`GEMINI_API_KEY`/`OPENAI_API_KEY`) for pitch drafts. Everything else works without keys.
+
 ## 2026-12-29 — Export gave only 21 numbers without names (Baileys @lid contacts dropped everywhere)
 
 - **Report:** after the session-scoping fix, the current session's export contained only **21 numbers and no names**. User wants the numbers **as saved in that phone, with their saved names**.

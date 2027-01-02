@@ -298,6 +298,7 @@ app.use('/api/messages', require('./routes/messages'));
 app.use('/api/reports', require('./routes/reports'));
 app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/business-growth', require('./routes/businessGrowth'));
 app.use('/api/api', require('./routes/api'));
 app.use('/api/upload', require('./routes/uploads'));
 app.use('/api/support', require('./routes/support'));

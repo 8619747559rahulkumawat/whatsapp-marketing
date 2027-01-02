@@ -30,6 +30,7 @@ const AdminUsers = lazyWithRetry(() => import('./pages/AdminUsers'));
 const Settings = lazyWithRetry(() => import('./pages/Settings'));
 const Support = lazyWithRetry(() => import('./pages/Support'));
 const Tickets = lazyWithRetry(() => import('./pages/Tickets'));
+const BusinessGrowth = lazyWithRetry(() => import('./pages/BusinessGrowth'));
 const LiveChat = lazyWithRetry(() => import('./pages/LiveChat'));
 const ApiDocs = lazyWithRetry(() => import('./pages/ApiDocs'));
 const Templates = lazyWithRetry(() => import('./pages/Templates'));
@@ -133,6 +134,7 @@ export default function App() {
           <Route path="/api-docs" element={<ApiDocs />} />
           <Route path="/support" element={<Support />} />
           <Route path="/tickets" element={<Tickets />} />
+          <Route path="/business-growth" element={<BusinessGrowth />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/auto-reply" element={<AutoReply />} />
           <Route path="/cleanup" element={<Cleanup />} />

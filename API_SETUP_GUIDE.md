@@ -35,6 +35,23 @@ Get from Meta for Developers → your app → WhatsApp:
 Without these, QR/Baileys sending is unaffected; Cloud features report
 "not configured" instead of failing silently.
 
+## 2A. Private Business Growth Engine (Phase 6) — Super Admin / authorized Admin only 🔑
+
+Owner-only lead pipeline (website/design/marketing services). Access is
+enforced server-side: `super_admin` always; `admin` only when their
+`growthEngineAccess` user flag is true. Manual lead entry, scoring and
+export work without any API key. Live "Discover businesses" uses the
+Google Places API (New):
+
+| Variable | Meaning |
+|---|---|
+| `GOOGLE_PLACES_API_KEY` | Google Places API (New) key — enables live discovery (Places API must be enabled for the key in Google Cloud) |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` | One of these enables the AI pitch drafts (see AI section) |
+
+Without `GOOGLE_PLACES_API_KEY`, discovery honestly reports
+"not configured" (503) — manual lead entry still works. The AI assistant
+only ever produces drafts; nothing is sent automatically.
+
 ## 3. SMS — Twilio 🔑 (required for SMS Campaigns + SMS Fallback)
 
 SMS campaigns currently send through Twilio only. Create a free Twilio
