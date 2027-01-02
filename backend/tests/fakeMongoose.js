@@ -226,7 +226,11 @@ const stores = new Map();
 const modelMethods = new Map();
 
 const getStore = (name) => {
-  if (!stores.has(name)) stores.set(name, []);
+  if (!stores.has(name)) {
+    const arr = [];
+    arr._name = name;
+    stores.set(name, arr);
+  }
   return stores.get(name);
 };
 
@@ -312,7 +316,17 @@ class Query {
   _exec() {
     if (this._mode === 'update' && this._update) {
       const hit = this.store.find((d) => matchDoc(d, this.filter));
-      if (!hit) return null;
+      if (!hit) {
+        if (this._opts.upsert) {
+          const doc = { _id: newId(), createdAt: new Date(), _storeName: this.store._name, ...this.filter };
+          applyUpdate(doc, this._update);
+          doc.updatedAt = new Date();
+          this.store.push(doc);
+          decorate(doc, this.store._name);
+          return this._opts.new ? cloneWithMethods(doc) : doc;
+        }
+        return null;
+      }
       applyUpdate(hit, this._update);
       hit.updatedAt = new Date();
       return this._opts.new ? cloneWithMethods(hit) : hit;

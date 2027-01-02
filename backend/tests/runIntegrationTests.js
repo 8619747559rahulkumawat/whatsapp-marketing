@@ -17,8 +17,10 @@ process.env.WHATSAPP_CLOUD_ACCESS_TOKEN = 'test-meta-token';
 process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID = '1234567890';
 process.env.SMS_BATCH_DELAY_MS = '0';
 process.env.DEFAULT_COUNTRY_CODE = '91';
+process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN = 'test-wa-verify-token';
 
 const assert = require('assert');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const express = require('express');
 const cookieParser = require('cookie-parser');
@@ -148,7 +150,8 @@ const errorHandler = require('../middleware/errorHandler');
 const app = express();
 app.set('trust proxy', 1);
 app.use(cookieParser());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '10mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
+app.use('/api/webhooks/whatsapp', require('../routes/waStatus'));
 app.use(sanitize);
 app.get('/api/health', (req, res) => res.json({ success: true, status: 'ok', database: { status: 'connected' } }));
 
@@ -162,6 +165,9 @@ app.use('/api/wallet', require('../routes/wallet'));
 app.use('/api/admin', require('../routes/admin'));
 app.use('/api/sms-campaigns', require('../routes/smsCampaigns'));
 app.use('/api/import-contacts', require('../routes/importContacts'));
+app.use('/api/segments', require('../routes/segments'));
+app.use('/api/roi', require('../routes/roi'));
+app.use('/api/frequency-caps', require('../routes/frequencyCaps'));
 app.use(errorHandler);
 
 // --- test helpers ------------------------------------------------------------
@@ -172,12 +178,12 @@ const results = [];
 
 async function api(method, path, body, opts = {}) {
   const headers = { ...(opts.headers || {}) };
-  if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
+  if (body && !(body instanceof FormData) && typeof body !== 'string') headers['Content-Type'] = 'application/json';
   if (opts.cookie) headers['Cookie'] = opts.cookie;
   const res = await fetch(baseUrl + path, {
     method,
     headers,
-    body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
+    body: body instanceof FormData ? body : body != null ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
     redirect: 'manual'
   });
   const setCookie = res.headers.get('set-cookie');
@@ -658,6 +664,154 @@ async function main() {
     const r = await api('POST', '/api/auth/logout', {}, { cookie: userCookie });
     assert.strictEqual(r.status, 200);
     assert.ok(r.cookie && (r.cookie === 'token=' || r.cookie.startsWith('token=;')), `expected cleared cookie, got ${r.cookie}`);
+  });
+
+  // --- Meta Cloud API status webhook ---
+  await test('WA status webhook rejects bad signature (403)', async () => {
+    const body = JSON.stringify({ entry: [{ changes: [{ field: 'messages', value: { statuses: [{ id: 'wamid.x', status: 'delivered' }] } }] }] });
+    const r = await api('POST', '/api/webhooks/whatsapp', body, { headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': 'sha256=deadbeef' } });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.json.ok, false);
+  });
+
+  await test('WA status webhook updates message to delivered + read', async () => {
+    // send a message first so there is a record with a wamid
+    whatsappStub.sendTextMessage = async (sessionId, phone, text) => ({ id: 'wamid.statustest1', remoteJid: '99999998888@s.whatsapp.net' });
+    const sent = await api('POST', '/api/messages/send', { sessionId: 'sess-test-1', to: '+919999988888', message: 'for status' }, { cookie: userCookie });
+    assert.strictEqual(sent.status, 200, JSON.stringify(sent.json));
+    whatsappStub.sendTextMessage = async (sessionId, phone, text) => ({ id: 'wamid.test2', remoteJid: '99999998888@s.whatsapp.net' });
+
+    const bodyObj = { entry: [{ changes: [{ field: 'messages', value: { statuses: [
+      { id: 'wamid.statustest1', status: 'delivered', timestamp: 1735700000 },
+      { id: 'wamid.statustest1', status: 'read', timestamp: 1735700001 }
+    ] } }] }] };
+    const body = JSON.stringify(bodyObj);
+    const sig = 'sha256=' + crypto.createHmac('sha256', process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN).update(body).digest('hex');
+    const r = await api('POST', '/api/webhooks/whatsapp', body, { headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': sig } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.ok, true);
+    assert.strictEqual(r.json.updated, 2);
+    const list = await api('GET', '/api/messages?search=for status', null, { cookie: userCookie });
+    const msg = list.json.messages.find((m) => m.content === 'for status');
+    assert.strictEqual(msg.status, 'read');
+    assert.ok(msg.readAt, 'readAt must be set from the webhook');
+    assert.ok(msg.deliveredAt, 'deliveredAt must be set from the webhook');
+  });
+
+  await test('WA status webhook handles unknown wamid as skipped', async () => {
+    const bodyObj = { entry: [{ changes: [{ field: 'messages', value: { statuses: [{ id: 'wamid.doesnotexist', status: 'delivered' }] } }] }] };
+    const body = JSON.stringify(bodyObj);
+    const sig = 'sha256=' + crypto.createHmac('sha256', process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN).update(body).digest('hex');
+    const r = await api('POST', '/api/webhooks/whatsapp', body, { headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': sig } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.ignored, 1);
+  });
+
+  await test('WA webhook verification handshake echoes challenge', async () => {
+    const r = await api('GET', '/api/webhooks/whatsapp?hub.mode=subscribe&hub.challenge=1234567890&hub.verify_token=test-wa-verify-token');
+    assert.strictEqual(r.status, 200, `status=${r.status} text=${JSON.stringify(r.text)}`);
+    assert.strictEqual(r.text, '1234567890', `text=${JSON.stringify(r.text)}`);
+  });
+
+  // --- Frequency capping ---
+  const CAP_PHONE = '+917000011111';
+  await test('frequency cap blocks the second send to a contact', async () => {
+    const upd = await api('PUT', '/api/frequency-caps', { enabled: true, perContactDaily: 1, perContactWeekly: 0 }, { cookie: userCookie });
+    assert.strictEqual(upd.status, 200, JSON.stringify(upd.json));
+    const first = await api('POST', '/api/messages/send', { sessionId: 'sess-test-1', to: CAP_PHONE, message: 'cap one' }, { cookie: userCookie });
+    assert.strictEqual(first.status, 200, JSON.stringify(first.json));
+    const second = await api('POST', '/api/messages/send', { sessionId: 'sess-test-1', to: CAP_PHONE, message: 'cap two' }, { cookie: userCookie });
+    assert.strictEqual(second.status, 429);
+    assert.strictEqual(second.json.code, 'FREQUENCY_CAPPED');
+  });
+
+  await test('frequency cap filters bulk contacts before charging', async () => {
+    const before = await api('GET', '/api/wallet/balance', null, { cookie: userCookie });
+    const r = await api('POST', '/api/messages/bulk', {
+      sessionId: 'sess-test-1',
+      message: 'cap bulk',
+      contacts: [{ phone: CAP_PHONE }, { phone: '+918888877777' }]
+    }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.capped, 1);
+    assert.strictEqual(r.json.sent, 1);
+    const after = await api('GET', '/api/wallet/balance', null, { cookie: userCookie });
+    assert.strictEqual(after.json.balance, before.json.balance - 1, 'only the uncapped contact is charged');
+  });
+
+  await test('frequency cap dry-run check endpoint', async () => {
+    const r = await api('GET', `/api/frequency-caps/check?phone=${CAP_PHONE}`, null, { cookie: userCookie });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.allowed, false);
+    assert.match(r.json.reason, /Frequency cap/i);
+  });
+
+  await test('frequency cap disable restores sending', async () => {
+    const upd = await api('PUT', '/api/frequency-caps', { enabled: false }, { cookie: userCookie });
+    assert.strictEqual(upd.status, 200);
+    const r = await api('POST', '/api/messages/send', { sessionId: 'sess-test-1', to: CAP_PHONE, message: 'after cap off' }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  });
+
+  // --- Saved segments ---
+  await test('segment CRUD + resolve against real contacts', async () => {
+    const c = await api('POST', '/api/segments', { name: 'VIP India', filters: { country: '91', tag: 'vip' } }, { cookie: userCookie });
+    assert.strictEqual(c.status, 201, JSON.stringify(c.json));
+    const seg = c.json.segment;
+    const dup = await api('POST', '/api/segments', { name: 'VIP India', filters: {} }, { cookie: userCookie });
+    assert.strictEqual(dup.status, 400, 'duplicate segment name rejected');
+    const bad = await api('POST', '/api/segments', { name: 'Bad', filters: { groupId: 'notanid' } }, { cookie: userCookie });
+    assert.strictEqual(bad.status, 400, 'invalid groupId rejected');
+    const list = await api('GET', '/api/segments', null, { cookie: userCookie });
+    assert.ok(list.json.segments.some((s) => s._id === seg._id));
+    const resolved = await api('GET', `/api/segments/${seg._id}/resolve`, null, { cookie: userCookie });
+    assert.strictEqual(resolved.status, 200);
+    assert.ok(Array.isArray(resolved.json.contacts));
+    const del = await api('DELETE', `/api/segments/${seg._id}`, null, { cookie: userCookie });
+    assert.strictEqual(del.status, 200);
+  });
+
+  await test('segments are owner-scoped', async () => {
+    const c = await api('POST', '/api/segments', { name: 'Mine Only', filters: {} }, { cookie: userCookie });
+    const seg = c.json.segment;
+    const other = await api('POST', '/api/auth/register', { name: 'SegOther', email: 'segother@rsendix.test', password: 'StrongPass1' });
+    const otherLogin = await api('POST', '/api/auth/login', { email: 'segother@rsendix.test', password: 'StrongPass1' });
+    const r = await api('GET', `/api/segments/${seg._id}/resolve`, null, { cookie: otherLogin.cookie });
+    assert.strictEqual(r.status, 404);
+  });
+
+  // --- Campaign ROI + financial analytics ---
+  await test('campaign costs computed from real message records', async () => {
+    const r = await api('GET', '/api/roi/campaign-costs', null, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    const row = r.json.campaigns.find((c) => c.campaignId === campaignId);
+    assert.ok(row, 'campaign row present');
+    assert.ok(row.messagesSent >= 0 && typeof row.estimatedCostCredits === 'number');
+  });
+
+  await test('ROI calculator returns real math from ledger cost', async () => {
+    const Message = getModel('Message');
+    await Message.create({ userId: user._id, tenantId: TENANT_ID, campaignId, to: '+919999988888', content: 'roi seed', status: 'delivered', messageType: 'text', sentAt: new Date() });
+    const r = await api('POST', '/api/roi/calculate', { campaignId, revenue: 500 }, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    const { costCredits, revenue, profitCredits, roiPercent } = r.json.result;
+    assert.strictEqual(revenue, 500);
+    assert.strictEqual(profitCredits, 500 - costCredits);
+    assert.strictEqual(roiPercent, Number((((500 - costCredits) / costCredits) * 100).toFixed(2)));
+  });
+
+  await test('ROI calculator validates input', async () => {
+    const bad = await api('POST', '/api/roi/calculate', { campaignId, revenue: -5 }, { cookie: userCookie });
+    assert.strictEqual(bad.status, 400);
+    const missing = await api('POST', '/api/roi/calculate', { revenue: 10 }, { cookie: userCookie });
+    assert.strictEqual(missing.status, 400);
+  });
+
+  await test('financial summary reads the real credit ledger', async () => {
+    const r = await api('GET', '/api/roi/financial', null, { cookie: userCookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.ok(typeof r.json.summary.creditsSpent === 'number');
+    assert.ok(typeof r.json.summary.messagesSent === 'number');
   });
 
   // --- summary ---

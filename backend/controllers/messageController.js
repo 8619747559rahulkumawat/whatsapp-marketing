@@ -7,6 +7,7 @@ const whatsappService = require('../services/whatsappService');
 const whatsappCloudService = require('../services/whatsappCloudService');
 const { formatPhoneNumber, calculateCreditsNeeded } = require('../utils/helpers');
 const { deductCredits, refundCredits } = require('../utils/credits');
+const { checkFrequencyCap } = require('../utils/frequencyCap');
 
 // --- Consent enforcement helpers (opted-out = isBlacklisted on Contact) ---
 const last10Digits = (p) => String(p || '').replace(/[^0-9]/g, '').slice(-10);
@@ -47,6 +48,12 @@ exports.sendMessage = async (req, res) => {
         code: 'OPTED_OUT',
         message: 'This contact has opted out of messages. Remove the opt-out from Contacts if they consented again.'
       });
+    }
+
+    // Frequency cap: never charge or send to a contact that hit the cap.
+    const capVerdict = await checkFrequencyCap(req.user._id, phone);
+    if (!capVerdict.allowed) {
+      return res.status(429).json({ success: false, code: 'FREQUENCY_CAPPED', message: capVerdict.reason });
     }
 
     // Charge credits atomically before sending; refund if the send fails.
@@ -210,6 +217,29 @@ exports.sendBulk = async (req, res) => {
         }
       }
 
+      // Frequency cap: capped contacts are filtered out before any charge.
+      const cappedResults = [];
+      if (contacts.length) {
+        const capEligible = [];
+        for (const c of contacts) {
+          const verdict = await checkFrequencyCap(req.user._id, c.phone);
+          if (!verdict.allowed) {
+            cappedResults.push({ phone: c.phone || 'unknown', status: 'capped', error: verdict.reason });
+          } else {
+            capEligible.push(c);
+          }
+        }
+        contacts = capEligible;
+        if (!contacts.length) {
+          return res.status(400).json({
+            success: false,
+            code: 'ALL_CAPPED',
+            message: 'All selected contacts hit the frequency cap. No messages were sent and no credits were charged.',
+            results: [...optedOutResults, ...cappedResults]
+          });
+        }
+      }
+
       // Charge upfront for the whole batch; refund failed/skipped at the end.
       const perMsgCost = calculateCreditsNeeded(1, buttons && buttons.length > 0 ? 'button' : (mediaUrl && messageType !== 'text' ? 'media' : 'text'));
       const totalCost = perMsgCost * contacts.length;
@@ -312,12 +342,13 @@ exports.sendBulk = async (req, res) => {
       if (req.user.role !== 'admin') {
         results.forEach(r => { r.phone = '[Private]'; });
         optedOutResults.forEach(r => { r.phone = '[Private]'; });
+        cappedResults.forEach(r => { r.phone = '[Private]'; });
       }
       console.log(`[MessageController] sendBulk DONE: sent=${sent}, failed=${failed}, optedOut=${optedOutResults.length}, total=${contacts.length}`);
       if (io) {
         io.to('admin_room').emit('bulk:completed', { sent, failed, total: contacts.length });
       }
-      res.json({ success: true, results: [...results, ...optedOutResults], sent, failed, optedOut: optedOutResults.length });
+      res.json({ success: true, results: [...results, ...optedOutResults, ...cappedResults], sent, failed, optedOut: optedOutResults.length, capped: cappedResults.length });
     } finally {
       sessionLocks.delete(lockKey);
     }
@@ -391,6 +422,29 @@ exports.sendBulkWithImage = async (req, res) => {
             code: 'ALL_OPTED_OUT',
             message: 'All selected contacts have opted out. No messages were sent and no credits were charged.',
             results: optedOutResults
+          });
+        }
+      }
+
+      // Frequency cap: capped contacts are filtered out before any charge.
+      const cappedResults = [];
+      if (contacts.length) {
+        const capEligible = [];
+        for (const c of contacts) {
+          const verdict = await checkFrequencyCap(req.user._id, c.phone);
+          if (!verdict.allowed) {
+            cappedResults.push({ phone: c.phone || 'unknown', status: 'capped', error: verdict.reason });
+          } else {
+            capEligible.push(c);
+          }
+        }
+        contacts = capEligible;
+        if (!contacts.length) {
+          return res.status(400).json({
+            success: false,
+            code: 'ALL_CAPPED',
+            message: 'All selected contacts hit the frequency cap. No messages were sent and no credits were charged.',
+            results: [...optedOutResults, ...cappedResults]
           });
         }
       }
@@ -476,13 +530,14 @@ exports.sendBulkWithImage = async (req, res) => {
       if (req.user.role !== 'admin') {
         results.forEach(r => { r.phone = '[Private]'; });
         optedOutResults.forEach(r => { r.phone = '[Private]'; });
+        cappedResults.forEach(r => { r.phone = '[Private]'; });
       }
       const sent = results.filter(r => r.status === 'sent').length;
       const failed = results.filter(r => r.status === 'failed').length;
       if (io) {
         io.to('admin_room').emit('bulk:completed', { sent, failed, total: contacts.length });
       }
-      res.json({ success: true, results: [...results, ...optedOutResults], sent, failed, optedOut: optedOutResults.length });
+      res.json({ success: true, results: [...results, ...optedOutResults, ...cappedResults], sent, failed, optedOut: optedOutResults.length, capped: cappedResults.length });
     } finally {
       sessionLocks.delete(lockKey);
     }
@@ -717,10 +772,31 @@ exports.sendCloudTemplateBatch = async (req, res) => {
       return res.status(402).json({ success: false, message: balance.reason || 'Insufficient credits', code: 'INSUFFICIENT_CREDITS', balance: balance.balance, needed: contacts.length });
     }
 
+    // Frequency cap: capped contacts are excluded from the batch (reported,
+    // never sent, never charged).
+    const cappedResults = [];
+    const eligibleContacts = [];
+    for (const c of contacts) {
+      const verdict = await checkFrequencyCap(req.user._id, c.phone || c);
+      if (!verdict.allowed) {
+        cappedResults.push({ phone: typeof c === 'string' ? c : c.phone, status: 'capped', error: verdict.reason });
+      } else {
+        eligibleContacts.push(c);
+      }
+    }
+    if (!eligibleContacts.length) {
+      return res.status(400).json({
+        success: false,
+        code: 'ALL_CAPPED',
+        message: 'All selected contacts hit the frequency cap. No messages were sent.',
+        results: cappedResults
+      });
+    }
+
     const job = whatsappCloudService.startTemplateBatch({
       user: req.user,
       tenantId: req.tenant?._id || req.user.tenantId,
-      contacts,
+      contacts: eligibleContacts,
       templateName,
       languageCode,
       components,
@@ -732,7 +808,9 @@ exports.sendCloudTemplateBatch = async (req, res) => {
     res.status(202).json({
       success: true,
       message: 'WhatsApp Cloud API batch job started',
-      job
+      job,
+      capped: cappedResults.length,
+      cappedResults
     });
   } catch (err) {
     res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message });

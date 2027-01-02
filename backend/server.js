@@ -140,6 +140,11 @@ app.use(cookieParser());
 // exact bytes sent, not a re-serialized JSON object.
 app.use(express.json({ limit: '10mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// Meta status callbacks arrive with dotted query keys (hub.challenge) and a
+// raw body that must verify against the exact bytes — mount before sanitize.
+// Meta status callbacks arrive with dotted query keys (hub.challenge) and a
+// raw body that must verify against the exact bytes — mount before sanitize.
+app.use('/api/webhooks/whatsapp', require('./routes/waStatus'));
 app.use(sanitize);
 app.use('/uploads', express.static(path.join(__dirname, 'uploads'), {
   setHeaders: (res) => {
@@ -341,6 +346,9 @@ app.use('/api/goals', require('./routes/goals'));
 app.use('/api/contracts', require('./routes/contracts'));
 app.use('/api/surveys', require('./routes/surveys'));
 app.use('/api/webhooks/api', require('./routes/webhooks'));
+app.use('/api/segments', require('./routes/segments'));
+app.use('/api/roi', require('./routes/roi'));
+app.use('/api/frequency-caps', require('./routes/frequencyCaps'));
 app.use('/api/roles', require('./routes/roles'));
 app.use('/api/email-sync', require('./routes/emailSync'));
 app.use('/s', require('./routes/surveys').publicRouter);

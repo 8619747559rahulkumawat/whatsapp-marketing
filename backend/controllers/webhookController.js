@@ -72,13 +72,22 @@ async function triggerWebhooks(tenantId, event, data) {
     const webhooks = await Webhook.find({ tenantId, events: event, isActive: true });
     for (const webhook of webhooks) {
       try {
-        await axios.post(webhook.url, { event, timestamp: new Date().toISOString(), data }, {
+        const response = await axios.post(webhook.url, { event, timestamp: new Date().toISOString(), data }, {
           headers: { 'Content-Type': 'application/json', 'X-Webhook-Secret': webhook.secret || '' },
           timeout: 10000
         });
         await Webhook.findByIdAndUpdate(webhook._id, { lastTriggered: new Date() });
-      } catch {
+        await WebhookEvent.create({
+          tenantId, event, direction: 'outbound', target: webhook.url,
+          status: 'success', responseCode: response.status,
+          payload: { event, timestamp: new Date().toISOString() }
+        }).catch(() => {});
+      } catch (err) {
         await Webhook.findByIdAndUpdate(webhook._id, { $inc: { failureCount: 1 } });
+        await WebhookEvent.create({
+          tenantId, event, direction: 'outbound', target: webhook.url,
+          status: 'failed', responseCode: err.response?.status || 0, error: err.message
+        }).catch(() => {});
       }
     }
   } catch {}
